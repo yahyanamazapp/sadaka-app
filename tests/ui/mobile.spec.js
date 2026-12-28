@@ -100,7 +100,8 @@ test.describe('Садака — телефон', () => {
     const card = page.locator('#cards .card').first();
     await expect(card).toContainText('Соседская семья');
     await expect(card).toContainText('ул. Терешковой, 8');
-    await expect(card).not.toContainText('Пример');
+    await expect(card.locator('[data-slot="demo-badge"]')).toBeHidden();
+    await expect(card.locator('[data-slot="hide"]')).toBeHidden();
     await expect(card.locator('[data-slot="call"]')).toBeHidden();
     await expect(card.locator('[data-slot="contact-row"]')).toBeHidden();
     await expect(page.locator('#cards .card', { hasText: 'ул. Терешковой, 8' })).toHaveCount(1);

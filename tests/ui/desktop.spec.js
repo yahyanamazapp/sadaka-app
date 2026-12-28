@@ -213,7 +213,7 @@ test.describe('Садака — десктоп', () => {
 
     // Пустая отправка показывает ошибки обязательных полей
     await dialog.locator('#add-submit').click();
-    await expect(dialog.locator('#err-city')).toBeVisible();
+    await expect(dialog.locator('#err-city')).toBeHidden();
     await expect(dialog.locator('#err-address')).toBeVisible();
     await expect(dialog.locator('#err-who')).toBeVisible();
     await expect(dialog.locator('#err-category')).toBeVisible();
@@ -229,10 +229,15 @@ test.describe('Садака — десктоп', () => {
     await expect(dialog.locator('#err-address')).toBeHidden();
     await expect(dialog.locator('#err-consent')).toBeHidden();
 
-    // Заполняем и публикуем адрес в новом городе
+    // В режиме нового города без названия появляется ошибка города
     await dialog.locator('label.segmented-option', { hasText: 'Новый город' }).click();
     await expect(dialog.locator('input[name="cityMode"][value="new"]')).toBeChecked();
     await expect(dialog.locator('#add-city-new')).toBeVisible();
+    await dialog.locator('#add-submit').click();
+    await expect(dialog.locator('#err-city')).toBeVisible();
+    await expect(dialog.locator('#err-address')).toBeVisible();
+
+    // Заполняем и публикуем адрес в новом городе
     await dialog.locator('#add-city-new').fill('Нальчик');
     await dialog.locator('#add-address').fill('ул. Толстого, 5');
     await dialog.locator('#add-who').fill('Семья с детьми');
@@ -252,7 +257,6 @@ test.describe('Садака — десктоп', () => {
     await expect(newCard).toContainText('Семья с детьми');
     await expect(newCard).toContainText('ул. Толстого, 5');
     await expect(newCard).toContainText('Одежда');
-    await expect(newCard).not.toContainText('Пример');
     await expect(newCard.locator('[data-slot="demo-badge"]')).toBeHidden();
     await expect(newCard.locator('[data-slot="hide"]')).toBeHidden();
     await expect(newCard.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
