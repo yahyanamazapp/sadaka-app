@@ -6,7 +6,7 @@
   <title>Садака — помощь рядом</title>
   <meta name="description" content="Садака — адреса людей, которым нужна помощь, по городам и сёлам Ингушетии. Выберите город или село или добавьте адрес.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f6f5f2">
+  <meta name="theme-color" content="#f7f6f3">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <script src="/theme-init.js"></script>
@@ -96,6 +96,28 @@
       <path d="M3 6.5l6-2 6 2 6-2v13l-6 2-6-2-6 2v-13Z"/>
       <path d="M9 4.5v13M15 6.5v13"/>
     </symbol>
+    <symbol id="i-food" viewBox="0 0 24 24">
+      <path d="M4.5 9.5h15l-1.2 9.2a2 2 0 0 1-2 1.8H7.7a2 2 0 0 1-2-1.8L4.5 9.5Z"/>
+      <path d="M8.5 9.5a3.5 3.5 0 0 1 7 0"/>
+      <path d="M9.5 13v4M12 13v4M14.5 13v4"/>
+    </symbol>
+    <symbol id="i-clothing" viewBox="0 0 24 24">
+      <path d="M12 10V9a2 2 0 1 1 2-2"/>
+      <path d="M12 10L3.8 16.2c-.8.6-.4 1.8.6 1.8h15.2c1 0 1.4-1.2.6-1.8L12 10Z"/>
+    </symbol>
+    <symbol id="i-medicine" viewBox="0 0 24 24">
+      <path d="M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5V4Z"/>
+    </symbol>
+    <symbol id="i-housing" viewBox="0 0 24 24">
+      <path d="M3.5 11.2L12 4l8.5 7.2"/>
+      <path d="M5.5 9.8V20h13V9.8"/>
+      <path d="M10 20v-5h4v5"/>
+    </symbol>
+    <symbol id="i-other" viewBox="0 0 24 24">
+      <circle cx="6" cy="12" r="1" fill="currentColor" stroke="none"/>
+      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>
+      <circle cx="18" cy="12" r="1" fill="currentColor" stroke="none"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
@@ -125,7 +147,7 @@
   <main id="main">
     <section class="hero container" id="top" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow">Садака · Помощь рядом</p>
+        <p class="eyebrow">Республика Ингушетия · Помощь рядом</p>
         <h1 id="hero-title">Помощь рядом</h1>
         <p class="lead">Адреса людей, которым нужна помощь в Ингушетии. Выберите город или село — или добавьте свой адрес, его увидят те, кто готов помочь.</p>
       </div>
@@ -217,12 +239,32 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p class="footer-brand">Садака <span aria-hidden="true">·</span> Помощь рядом</p>
-      <p class="footer-note" id="storage-note">
-        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-refresh"></use></svg>
-        <span id="storage-note-text">Загружаем сведения о хранилище…</span>
-      </p>
-      <p class="footer-fine">Адреса публичны и видны всем посетителям. Телефон указывается только по желанию.</p>
+      <div class="footer-top">
+        <div class="footer-about">
+          <a class="brand brand--footer" href="#top" aria-label="Садака — в начало страницы">
+            <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+              <use href="#i-mark"></use>
+            </svg>
+            <span class="brand-text">
+              <span class="brand-name">Садака</span>
+              <span class="brand-tagline">Помощь рядом</span>
+            </span>
+          </a>
+          <p class="footer-about-text">Адреса людей, которым нужна помощь, по городам и сёлам Республики Ингушетия.</p>
+        </div>
+        <nav class="footer-nav" aria-label="Разделы сайта">
+          <button class="footer-link" type="button" data-footer-add>Добавить адрес</button>
+          <button class="footer-link" type="button" data-footer-theme>Тема оформления</button>
+          <a class="footer-link" href="#top">Наверх</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <p class="footer-note" id="storage-note">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-refresh"></use></svg>
+          <span id="storage-note-text">Загружаем сведения о хранилище…</span>
+        </p>
+        <p class="footer-fine">Адреса публичны и видны всем посетителям. Телефон указывается только по желанию.</p>
+      </div>
     </div>
   </footer>
 
@@ -232,7 +274,7 @@
     <div class="sheet-head">
       <div>
         <p class="eyebrow">Города и сёла Ингушетии</p>
-        <h2 class="sheet-title" id="city-dialog-title">Выберите город или село</h2>
+        <h2 class="sheet-title" id="city-dialog-title">Город или село</h2>
       </div>
       <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
@@ -441,7 +483,10 @@
   <template id="tpl-card">
     <article class="card">
       <div class="card-top">
-        <span class="badge-category" data-slot="category"></span>
+        <span class="badge-category">
+          <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use data-slot="category-icon" href="#i-other"></use></svg>
+          <span data-slot="category"></span>
+        </span>
         <span class="badge-demo" data-slot="demo-badge">Пример</span>
         <button class="text-button card-hide" type="button" data-action="hide" data-slot="hide" title="Скрыть пример на этом устройстве">
           <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-eye-off"></use></svg>

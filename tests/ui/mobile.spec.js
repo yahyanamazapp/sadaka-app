@@ -31,7 +31,7 @@ test.describe('Садака — телефон', () => {
     await page.locator('#city-select-mobile').click();
     const cityDialog = page.locator('#city-dialog');
     await expect(cityDialog).toBeVisible();
-    await expect(cityDialog.getByRole('heading', { name: 'Выберите город или село' })).toBeVisible();
+    await expect(cityDialog.getByRole('heading', { name: 'Город или село' })).toBeVisible();
     expect(await cityDialog.locator('.city-row').count()).toBeGreaterThanOrEqual(122);
     await cityDialog.locator('#city-search-sheet').fill('сунж');
     await expect(cityDialog.locator('.city-row')).toHaveCount(1);

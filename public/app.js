@@ -6,6 +6,14 @@ const CATEGORY_LABELS = Object.freeze({
   other: 'Другое',
 });
 
+const CATEGORY_ICONS = Object.freeze({
+  food: 'i-food',
+  clothing: 'i-clothing',
+  medicine: 'i-medicine',
+  housing: 'i-housing',
+  other: 'i-other',
+});
+
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
 
 const STORAGE_KEYS = Object.freeze({
@@ -15,8 +23,8 @@ const STORAGE_KEYS = Object.freeze({
 });
 
 const THEME_COLORS = Object.freeze({
-  light: '#f6f5f2',
-  dark: '#0d0d0c',
+  light: '#f7f6f3',
+  dark: '#0c0c0b',
 });
 
 const FIELD_INPUTS = Object.freeze({
@@ -435,32 +443,50 @@ function renderCityList(container, groups, query, sheet) {
   const matching = q
     ? groups.filter((group) => group.name.toLocaleLowerCase('ru-RU').includes(q))
     : groups;
+  const populated = matching.filter((group) => group.items.length > 0);
+  const empty = matching.filter((group) => group.items.length === 0);
+  const showLabels = populated.length > 0 && empty.length > 0;
   const fragment = document.createDocumentFragment();
 
-  for (const group of matching) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = sheet ? 'city-row city-row--sheet' : 'city-row';
-    button.setAttribute('aria-current', group.name === state.city ? 'true' : 'false');
-    button.dataset.empty = group.items.length === 0 ? 'true' : 'false';
+  const appendLabel = (text) => {
+    const label = document.createElement('p');
+    label.className = 'city-group-label';
+    label.setAttribute('aria-hidden', 'true');
+    label.textContent = text;
+    fragment.appendChild(label);
+  };
 
-    const name = document.createElement('span');
-    name.className = 'city-row-name';
-    name.textContent = group.name;
+  const appendRows = (items) => {
+    for (const group of items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = sheet ? 'city-row city-row--sheet' : 'city-row';
+      button.setAttribute('aria-current', group.name === state.city ? 'true' : 'false');
+      button.dataset.empty = group.items.length === 0 ? 'true' : 'false';
 
-    const count = document.createElement('span');
-    count.className = 'city-row-count';
-    count.textContent = countLabel(group.items.length);
+      const name = document.createElement('span');
+      name.className = 'city-row-name';
+      name.textContent = group.name;
 
-    button.append(name, count);
-    button.addEventListener('click', () => {
-      const fromSheet = sheet;
-      if (fromSheet && els.cityDialog.open) els.cityDialog.close();
-      selectCity(group.name);
-      if (fromSheet) window.setTimeout(scrollToAddresses, 90);
-    });
-    fragment.appendChild(button);
-  }
+      const count = document.createElement('span');
+      count.className = 'city-row-count';
+      count.textContent = countLabel(group.items.length);
+
+      button.append(name, count);
+      button.addEventListener('click', () => {
+        const fromSheet = sheet;
+        if (fromSheet && els.cityDialog.open) els.cityDialog.close();
+        selectCity(group.name);
+        if (fromSheet) window.setTimeout(scrollToAddresses, 90);
+      });
+      fragment.appendChild(button);
+    }
+  };
+
+  if (showLabels) appendLabel('С адресами');
+  appendRows(populated);
+  if (showLabels) appendLabel('Без адресов');
+  appendRows(empty);
 
   container.replaceChildren(fragment);
 }
@@ -598,10 +624,33 @@ function renderLoading() {
   els.emptyState.hidden = true;
   els.cards.hidden = false;
   els.cards.setAttribute('aria-busy', 'true');
-  const p = document.createElement('p');
-  p.className = 'loading';
-  p.textContent = 'Загружаем адреса…';
-  els.cards.replaceChildren(p);
+
+  const fragment = document.createDocumentFragment();
+  const status = document.createElement('p');
+  status.className = 'visually-hidden';
+  status.textContent = 'Загружаем адреса…';
+  fragment.appendChild(status);
+
+  for (let index = 0; index < 2; index += 1) {
+    const card = document.createElement('div');
+    card.className = 'card card--skeleton';
+    card.setAttribute('aria-hidden', 'true');
+    const line = (modifier) => {
+      const element = document.createElement('span');
+      element.className = `skeleton-line ${modifier}`;
+      return element;
+    };
+    card.append(
+      line('skeleton-line--badge'),
+      line('skeleton-line--title'),
+      line('skeleton-line--text'),
+      line('skeleton-line--text skeleton-line--short'),
+      line('skeleton-line--actions'),
+    );
+    fragment.appendChild(card);
+  }
+
+  els.cards.replaceChildren(fragment);
 }
 
 function renderLoadError() {
@@ -703,6 +752,7 @@ function buildCard(item) {
   const slot = (name) => node.querySelector(`[data-slot="${name}"]`);
 
   slot('category').textContent = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
+  slot('category-icon').setAttribute('href', `#${CATEGORY_ICONS[item.category] || 'i-other'}`);
   slot('who').textContent = item.who;
   slot('address').textContent = item.address;
   slot('description').textContent = item.description;
@@ -1278,6 +1328,13 @@ function bindEvents() {
 
   els.themeOpen.addEventListener('click', () => openDialog(els.themeDialog));
   els.addOpen.addEventListener('click', () => openAddDialog());
+
+  document.querySelectorAll('[data-footer-add]').forEach((button) => {
+    button.addEventListener('click', () => openAddDialog());
+  });
+  document.querySelectorAll('[data-footer-theme]').forEach((button) => {
+    button.addEventListener('click', () => openDialog(els.themeDialog));
+  });
 
   els.citySelectMobile.addEventListener('click', () => {
     state.cityQuerySheet = '';
