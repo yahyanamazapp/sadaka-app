@@ -107,8 +107,11 @@ jobs:
             if (!home.headers.get('x-content-type-options')) throw new Error('nosniff header missing');
             const seeded = await (await fetch(base + '/api/addresses')).json();
             if (!seeded.storage.persistent) throw new Error('Storage is not persistent');
-            if (seeded.addresses.length !== 6 || !seeded.addresses.every((a) => a.isDemo)) {
+            if (seeded.addresses.length !== 9 || !seeded.addresses.every((a) => a.isDemo)) {
               throw new Error('Unexpected seed: ' + seeded.addresses.length);
+            }
+            if (!Array.isArray(seeded.settlements) || seeded.settlements.length !== 122) {
+              throw new Error('Unexpected Ingushetia settlements reference');
             }
             const response = await fetch(base + '/api/addresses', {
               method: 'POST',
@@ -126,7 +129,23 @@ jobs:
             if (response.status !== 201) throw new Error('POST failed: ' + response.status);
             const created = (await response.json()).address;
             if (created.city !== 'Уфа' || created.isDemo) throw new Error('Bad created address');
-            console.log('Docker + PostgreSQL smoke OK:', created.id);
+            const villageResponse = await fetch(base + '/api/addresses', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                city: 'али-юрт',
+                address: 'ул. Школьная, 3',
+                who: 'Проверка',
+                category: 'food',
+                description: 'Проверка справочника населённых пунктов.',
+                contact: '',
+                consent: true,
+              }),
+            });
+            if (villageResponse.status !== 201) throw new Error('Village POST failed: ' + villageResponse.status);
+            const village = (await villageResponse.json()).address;
+            if (village.city !== 'Али-Юрт') throw new Error('Village canonical name failed: ' + village.city);
+            console.log('Docker + PostgreSQL smoke OK:', created.id, village.city);
           })().catch((error) => {
             console.error(error);
             process.exit(1);
@@ -149,7 +168,9 @@ jobs:
             const data = await (await fetch('http://127.0.0.1:8080/api/addresses')).json();
             const found = data.addresses.find((item) => item.address === 'ул. Тестовая, 1');
             if (!found) throw new Error('Address did not survive the restart');
-            if (data.addresses.length !== 7) throw new Error('Unexpected count: ' + data.addresses.length);
+            const village = data.addresses.find((item) => item.address === 'ул. Школьная, 3');
+            if (!village || village.city !== 'Али-Юрт') throw new Error('Village address did not survive the restart');
+            if (data.addresses.length !== 11) throw new Error('Unexpected count: ' + data.addresses.length);
             if (!data.storage.persistent) throw new Error('Storage is not persistent after restart');
             console.log('PostgreSQL persistence OK, total addresses:', data.addresses.length);
           })().catch((error) => {

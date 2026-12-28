@@ -475,6 +475,24 @@ main {
   flex-direction: column;
 }
 
+.cities-panel .city-list {
+  max-height: calc(100vh - 330px);
+  max-height: calc(100dvh - 330px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.city-row[data-empty="true"] .city-row-name {
+  color: var(--muted);
+}
+
+.city-row[data-empty="true"]:hover .city-row-name,
+.city-row[data-empty="true"][aria-current="true"] .city-row-name {
+  color: var(--ink);
+}
+
 .city-row {
   display: flex;
   align-items: center;
@@ -1360,8 +1378,14 @@ dialog.sheet::backdrop {
 }
 
 .city-list--sheet {
+  max-height: min(46vh, 440px);
+  max-height: min(46dvh, 440px);
   margin-top: 14px;
   margin-bottom: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .city-row--sheet {

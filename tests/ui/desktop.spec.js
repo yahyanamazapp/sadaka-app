@@ -11,7 +11,7 @@ async function saveScreenshot(page, testInfo, name, options = {}) {
 }
 
 test.describe('Садака — десктоп', () => {
-  test('главный экран: города, поиск, фильтр по типу помощи', async ({ page }, testInfo) => {
+  test('главный экран: города и сёла Ингушетии, поиск, фильтр по типу помощи', async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
@@ -22,27 +22,40 @@ test.describe('Садака — десктоп', () => {
     await expect(page).toHaveTitle(/Садака/);
     await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
     await expect(page.locator('.mobile-city')).toBeHidden();
+    await expect(page.locator('#stat-cities')).toHaveText('122');
+    await expect(page.locator('#stat-total')).toHaveText('9');
 
     const sidebar = page.locator('.cities-panel');
     await expect(sidebar).toBeVisible();
-    await expect(sidebar.getByRole('button', { name: /Грозный/ })).toContainText(/3 адреса|4 адреса/);
-    await expect(sidebar.getByRole('button', { name: /Махачкала/ })).toContainText('2 адреса');
-    await expect(sidebar.getByRole('button', { name: /Казань/ })).toContainText('1 адрес');
+    await expect(sidebar.getByRole('heading', { name: 'Города и сёла' })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: /Назрань/ })).toContainText('3 адреса');
+    await expect(sidebar.getByRole('button', { name: /Сунжа/ })).toContainText('1 адрес');
+    await expect(sidebar.getByRole('button', { name: /Джейрах/ })).toContainText('1 адрес');
+    await expect(sidebar.getByRole('button', { name: /Экажево/ })).toContainText('1 адрес');
+    await expect(sidebar.locator('.city-row')).toHaveCount(122);
 
-    await expect(page.locator('#city-heading')).toHaveText('Грозный');
+    // Пустое село из справочника тоже есть в списке — с нулём адресов
+    await page.locator('#city-search-side').fill('вознес');
+    await expect(sidebar.locator('.city-row')).toHaveCount(1);
+    await expect(sidebar.locator('.city-row')).toContainText('Вознесенская');
+    await expect(sidebar.locator('.city-row')).toContainText('0 адресов');
+    await page.locator('#city-search-side').fill('');
+    await expect(sidebar.locator('.city-row')).toHaveCount(122);
+
+    await expect(page.locator('#city-heading')).toHaveText('Назрань');
     const demoCards = page.locator('#cards .card.card--demo');
     await expect(demoCards).toHaveCount(3);
 
-    const miraCard = page.locator('#cards .card', { hasText: 'ул. Мира, 14' });
-    await expect(miraCard).toContainText('Семья с детьми');
-    await expect(miraCard).toContainText('Продукты');
-    await expect(miraCard).toContainText('Пример');
-    await expect(miraCard.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
+    const baseCard = page.locator('#cards .card', { hasText: 'пр-т Базоркина, 14' });
+    await expect(baseCard).toContainText('Семья с детьми');
+    await expect(baseCard).toContainText('Продукты');
+    await expect(baseCard).toContainText('Пример');
+    await expect(baseCard.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
       'href',
       'tel:+79000000001',
     );
 
-    const noPhoneCard = page.locator('#cards .card', { hasText: 'ул. Гагарина, 7' });
+    const noPhoneCard = page.locator('#cards .card', { hasText: 'ул. Московская, 31' });
     await expect(noPhoneCard.locator('[data-slot="call"]')).toBeHidden();
     await expect(noPhoneCard.locator('[data-slot="contact-row"]')).toBeHidden();
 
@@ -62,35 +75,54 @@ test.describe('Садака — десктоп', () => {
     await filters.getByRole('button', { name: 'Лекарства' }).click();
     await expect(page.locator('#cards .card')).toHaveCount(1);
     await expect(page.locator('#cards .card')).toContainText('Пожилая женщина');
-    await expect(page.locator('#category-filters')).toHaveAttribute('aria-label', 'Тип помощи');
     await filters.getByRole('button', { name: 'Одежда' }).click();
     await expect(page.locator('#cards .card')).toHaveCount(1);
     await expect(page.locator('#cards .card')).toContainText('Многодетная семья');
     await filters.getByRole('button', { name: 'Все' }).click();
     await expect(demoCards).toHaveCount(3);
 
-    // Поиск города в боковой панели
-    await page.locator('#city-search-side').fill('маха');
+    // Поиск города в боковой панели и переход в Сунжу
+    await page.locator('#city-search-side').fill('сунж');
     await expect(sidebar.locator('.city-row')).toHaveCount(1);
-    await sidebar.getByRole('button', { name: /Махачкала/ }).click();
-    await expect(page.locator('#city-heading')).toHaveText('Махачкала');
-    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await sidebar.getByRole('button', { name: /Сунжа/ }).click();
+    await expect(page.locator('#city-heading')).toHaveText('Сунжа');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toContainText('Семья с ребёнком с инвалидностью');
+    await expect(page.locator('#cards .card')).toContainText('Оплата жилья');
+    await expect(page.locator('#cards .card').locator('[data-slot="call"]')).toBeHidden();
     await expect(page.locator('#results-info')).toBeHidden();
 
-    await page.locator('#city-search-side').fill('нетакого');
-    await expect(page.locator('#cities-side-empty')).toBeVisible();
-    await page.locator('#city-search-side').fill('');
-    await expect(sidebar.locator('.city-row')).toHaveCount(3);
-
     // Поиск по описанию внутри выбранного города
-    await page.locator('#address-search').fill('коляск');
+    await page.locator('#address-search').fill('льгот');
     await expect(page.locator('#results-info')).toHaveText('Найдено: 1');
     await expect(page.locator('#cards .card')).toHaveCount(1);
-    await expect(page.locator('#cards .card')).toContainText('Одинокий мужчина');
     await expect(page.locator('#address-search-clear')).toBeVisible();
     await page.locator('#address-search-clear').click();
     await expect(page.locator('#address-search')).toHaveValue('');
-    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+
+    // Село без адресов: пустое состояние и кнопка добавления
+    await page.locator('#city-search-side').fill('али-юрт');
+    await expect(sidebar.locator('.city-row')).toHaveCount(1);
+    await expect(sidebar.locator('.city-row')).toContainText('0 адресов');
+    await sidebar.locator('.city-row').click();
+    await expect(page.locator('#city-heading')).toHaveText('Али-Юрт');
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
+    await expect(page.locator('#empty-text')).toContainText('населённом пункте');
+    await expect(page.locator('#empty-action')).toHaveText('Добавить адрес');
+    await expect(page.locator('#demos-hide-all')).toBeHidden();
+    await expect(page.locator('#demos-show-hidden')).toBeHidden();
+
+    // Возврат в Назрань
+    await page.locator('#city-search-side').fill('наз');
+    await expect(sidebar.locator('.city-row')).toHaveCount(1);
+    await sidebar.locator('.city-row').click();
+    await expect(page.locator('#city-heading')).toHaveText('Назрань');
+    await expect(demoCards).toHaveCount(3);
+    await expect(page.locator('#empty-state')).toBeHidden();
+    await page.locator('#city-search-side').fill('');
+    await expect(sidebar.locator('.city-row')).toHaveCount(122);
 
     expect(errors).toEqual([]);
   });
@@ -104,8 +136,8 @@ test.describe('Садака — десктоп', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     await page.goto('/');
-    await page.locator('.cities-panel').getByRole('button', { name: /Казань/ }).click();
-    await expect(page.locator('#city-heading')).toHaveText('Казань');
+    await page.locator('.cities-panel').getByRole('button', { name: /Джейрах/ }).click();
+    await expect(page.locator('#city-heading')).toHaveText('Джейрах');
     await expect(page.locator('#cards .card')).toHaveCount(1);
     const card = page.locator('#cards .card').first();
 
@@ -120,7 +152,7 @@ test.describe('Садака — десктоп', () => {
     );
     expect(providers.map((item) => item.id)).toEqual(['google', 'yandex', '2gis', 'apple']);
 
-    const encoded = encodeURIComponent('Казань, ул. Баумана, 9');
+    const encoded = encodeURIComponent('Джейрах, ул. Центральная, 2');
     for (const provider of providers) expect(provider.href).toContain(encoded);
     await expect(routeDialog.locator('[data-provider="apple"]')).toHaveAttribute(
       'href',
@@ -145,12 +177,12 @@ test.describe('Садака — десктоп', () => {
     await card.getByRole('button', { name: 'Скопировать адрес' }).click();
     await expect(page.locator('#toast')).toHaveText('Адрес скопирован');
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboard).toBe('Казань, ул. Баумана, 9');
+    expect(clipboard).toBe('Джейрах, ул. Центральная, 2');
 
     // Телефон
     await expect(card.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
       'href',
-      'tel:+79000000004',
+      'tel:+79000000005',
     );
 
     // Скрытие и возврат примеров (сохраняется на устройстве)
@@ -163,7 +195,7 @@ test.describe('Садака — десктоп', () => {
     await expect(page.locator('#empty-state')).toBeHidden();
 
     await page.reload();
-    await expect(page.locator('#city-heading')).toHaveText('Казань');
+    await expect(page.locator('#city-heading')).toHaveText('Джейрах');
     await expect(page.locator('#cards .card')).toHaveCount(1);
 
     await page.locator('#demos-hide-all').click();
@@ -201,7 +233,7 @@ test.describe('Садака — десктоп', () => {
     expect(errors).toEqual([]);
   });
 
-  test('форма: проверка полей, публикация нового адреса и повторное открытие', async ({ page }) => {
+  test('форма: проверка полей, публикация в новый город и в село из справочника', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#cards .card').first()).toBeVisible();
 
@@ -210,6 +242,8 @@ test.describe('Садака — десктоп', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Добавить адрес' })).toBeVisible();
     await expect(dialog.locator('.notice')).toContainText('Адрес будет опубликован');
+    await expect(dialog.locator('input[name="cityMode"][value="existing"]')).toBeChecked();
+    await expect(dialog.locator('#add-city-select')).toHaveValue('Назрань');
 
     // Пустая отправка показывает ошибки обязательных полей
     await dialog.locator('#add-submit').click();
@@ -229,8 +263,8 @@ test.describe('Садака — десктоп', () => {
     await expect(dialog.locator('#err-address')).toBeHidden();
     await expect(dialog.locator('#err-consent')).toBeHidden();
 
-    // В режиме нового города без названия появляется ошибка города
-    await dialog.locator('label.segmented-option', { hasText: 'Новый город' }).click();
+    // В режиме «Другой» без названия появляется ошибка города или села
+    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
     await expect(dialog.locator('input[name="cityMode"][value="new"]')).toBeChecked();
     await expect(dialog.locator('#add-city-new')).toBeVisible();
     await dialog.locator('#add-submit').click();
@@ -283,11 +317,12 @@ test.describe('Садака — десктоп', () => {
     expect(saved.isDemo).toBe(false);
     expect(saved.city).toBe('Нальчик');
     expect(saved.contact).toBe('+7 (999) 111-22-33');
+    expect(apiData.settlements).toHaveLength(122);
 
     // Повторное добавление в тот же город в другом регистре не создаёт дубль
     await page.locator('#add-open').click();
     await expect(dialog).toBeVisible();
-    await dialog.locator('label.segmented-option', { hasText: 'Новый город' }).click();
+    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
     await dialog.locator('#add-city-new').fill('нальчик');
     await dialog.locator('#add-address').fill('ул. Ленина, 1');
     await dialog.locator('#add-who').fill('Пожилой человек');
@@ -302,5 +337,25 @@ test.describe('Садака — десктоп', () => {
     const nalchikRows = page.locator('.cities-panel .city-row', { hasText: 'Нальчик' });
     await expect(nalchikRows).toHaveCount(1);
     await expect(nalchikRows).toContainText('2 адреса');
+
+    // Название села из справочника в нижнем регистре приводится к официальному
+    await page.locator('#add-open').click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
+    await dialog.locator('#add-city-new').fill('али-юрт');
+    await dialog.locator('#add-address').fill('ул. Школьная, 3');
+    await dialog.locator('#add-who').fill('Семья с детьми');
+    await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
+    await dialog.locator('#add-description').fill('Нужны продукты для семьи на неделю.');
+    await dialog.locator('label.checkbox').click();
+    await dialog.locator('#add-submit').click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#city-heading')).toHaveText('Али-Юрт');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toContainText('ул. Школьная, 3');
+    const aliRows = page.locator('.cities-panel .city-row', { hasText: 'Али-Юрт' });
+    await expect(aliRows).toHaveCount(1);
+    await expect(aliRows).toContainText('1 адрес');
   });
 });

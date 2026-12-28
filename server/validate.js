@@ -51,11 +51,11 @@ function validateAddress(input) {
   const contact = cleanSingleLine(source.contact);
 
   if (!city) {
-    errors.city = 'Укажите город.';
+    errors.city = 'Укажите город или село.';
   } else if (city.length < 2) {
-    errors.city = 'Название города слишком короткое.';
+    errors.city = 'Название города или села слишком короткое.';
   } else if (city.length > LIMITS.city) {
-    errors.city = `Название города слишком длинное (до ${LIMITS.city} символов).`;
+    errors.city = `Название слишком длинное (до ${LIMITS.city} символов).`;
   }
 
   if (!address) {

@@ -12,7 +12,7 @@ async function expectNoHorizontalOverflow(page) {
 }
 
 test.describe('Садака — телефон', () => {
-  test('мобильный главный экран, выбор города и новый город из листа', async ({ page }) => {
+  test('мобильный главный экран, выбор города или села и новый населённый пункт из листа', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
@@ -23,27 +23,29 @@ test.describe('Садака — телефон', () => {
     await expect(page).toHaveTitle(/Садака/);
     await expect(page.locator('.cities-panel')).toBeHidden();
     await expect(page.locator('#city-select-mobile')).toBeVisible();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Грозный');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
     await expect(page.locator('#cards .card.card--demo')).toHaveCount(3);
     await expectNoHorizontalOverflow(page);
 
-    // Лист выбора города
+    // Лист выбора города или села
     await page.locator('#city-select-mobile').click();
     const cityDialog = page.locator('#city-dialog');
     await expect(cityDialog).toBeVisible();
-    expect(await cityDialog.locator('.city-row').count()).toBeGreaterThanOrEqual(3);
-    await cityDialog.locator('#city-search-sheet').fill('мах');
+    await expect(cityDialog.getByRole('heading', { name: 'Выберите город или село' })).toBeVisible();
+    expect(await cityDialog.locator('.city-row').count()).toBeGreaterThanOrEqual(122);
+    await cityDialog.locator('#city-search-sheet').fill('сунж');
     await expect(cityDialog.locator('.city-row')).toHaveCount(1);
-    await expect(cityDialog.locator('.city-row')).toContainText('Махачкала');
-    await expect(cityDialog.locator('.city-row')).toContainText('2 адреса');
+    await expect(cityDialog.locator('.city-row')).toContainText('Сунжа');
+    await expect(cityDialog.locator('.city-row')).toContainText('1 адрес');
     await cityDialog.locator('.city-row').click();
     await expect(cityDialog).toBeHidden();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Махачкала');
-    await expect(page.locator('#mobile-city-meta')).toHaveText('2 адреса · сменить город');
-    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#mobile-city-meta')).toHaveText('1 адрес · сменить город или село');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toContainText('Оплата жилья');
     await expectNoHorizontalOverflow(page);
 
-    // Поиск несуществующего города предлагает добавить адрес с этим названием
+    // Поиск несуществующего населённого пункта предлагает добавить адрес с этим названием
     await page.locator('#city-select-mobile').click();
     await cityDialog.locator('#city-search-sheet').fill('Уфа');
     await expect(cityDialog.locator('.city-row')).toHaveCount(0);
@@ -56,15 +58,19 @@ test.describe('Садака — телефон', () => {
     await expect(addDialog.locator('#add-city-new')).toHaveValue('Уфа');
     await addDialog.locator('.sheet-head [data-close-dialog]').click();
     await expect(addDialog).toBeHidden();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Махачкала');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
 
-    // Фильтр по типу помощи
-    await page.locator('#category-filters').getByRole('button', { name: 'Другое' }).click();
+    // Фильтр по типу помощи и пустое состояние
+    const filters = page.locator('#category-filters');
+    await filters.getByRole('button', { name: 'Оплата жилья' }).click();
     await expect(page.locator('#cards .card')).toHaveCount(1);
-    await expect(page.locator('#cards .card')).toContainText('Одинокий мужчина');
-    await expect(page.locator('#cards .card')).toContainText('Другое');
-    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
-    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await expect(page.locator('#cards .card')).toContainText('Семья с ребёнком с инвалидностью');
+    await filters.getByRole('button', { name: 'Другое' }).click();
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#empty-title')).toHaveText('Ничего не найдено');
+    await page.locator('#empty-action').click();
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#results-info')).toBeHidden();
     await expectNoHorizontalOverflow(page);
 
     expect(errors).toEqual([]);
@@ -78,15 +84,15 @@ test.describe('Садака — телефон', () => {
     });
 
     await page.goto('/');
-    await expect(page.locator('#mobile-city-name')).toHaveText('Грозный');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
 
     await page.locator('#add-open').click();
     const dialog = page.locator('#add-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('input[name="cityMode"][value="existing"]')).toBeChecked();
-    await expect(dialog.locator('#add-city-select')).toHaveValue('Грозный');
+    await expect(dialog.locator('#add-city-select')).toHaveValue('Назрань');
 
-    await dialog.locator('#add-address').fill('ул. Терешковой, 8');
+    await dialog.locator('#add-address').fill('ул. Тутаевой, 12');
     await dialog.locator('#add-who').fill('Соседская семья');
     await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
     await dialog.locator('#add-description').fill('Нужны продукты на неделю для семьи из четырёх человек.');
@@ -95,16 +101,16 @@ test.describe('Садака — телефон', () => {
     await dialog.locator('#add-submit').click();
     await expect(dialog).toBeHidden();
 
-    await expect(page.locator('#city-heading')).toHaveText('Грозный');
-    await expect(page.locator('#mobile-city-name')).toHaveText('Грозный');
+    await expect(page.locator('#city-heading')).toHaveText('Назрань');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
     const card = page.locator('#cards .card').first();
     await expect(card).toContainText('Соседская семья');
-    await expect(card).toContainText('ул. Терешковой, 8');
+    await expect(card).toContainText('ул. Тутаевой, 12');
     await expect(card.locator('[data-slot="demo-badge"]')).toBeHidden();
     await expect(card.locator('[data-slot="hide"]')).toBeHidden();
     await expect(card.locator('[data-slot="call"]')).toBeHidden();
     await expect(card.locator('[data-slot="contact-row"]')).toBeHidden();
-    await expect(page.locator('#cards .card', { hasText: 'ул. Терешковой, 8' })).toHaveCount(1);
+    await expect(page.locator('#cards .card', { hasText: 'ул. Тутаевой, 12' })).toHaveCount(1);
 
     // На iPhone первым предлагается Apple Maps
     await card.getByRole('button', { name: 'Маршрут' }).click();
@@ -120,7 +126,8 @@ test.describe('Садака — телефон', () => {
       'href',
       /^https:\/\/maps\.apple\.com\/\?daddr=/,
     );
-    const encoded = encodeURIComponent('Грозный, ул. Терешковой, 8');
+
+    const encoded = encodeURIComponent('Назрань, ул. Тутаевой, 12');
     await expect(routeDialog.locator('[data-provider="apple"]')).toHaveAttribute(
       'href',
       `https://maps.apple.com/?daddr=${encoded}&dirflg=d`,
@@ -141,7 +148,7 @@ test.describe('Садака — телефон', () => {
     await expect(routeDialog).toBeHidden();
     await expectNoHorizontalOverflow(page);
 
-    // Снимок экрана для проверки вёрстки
+    // Снимки экрана для проверки вёрстки
     await page.locator('#city-select-mobile').click();
     await expect(page.locator('#city-dialog')).toBeVisible();
     const file = testInfo.outputPath('mobile-city-sheet.png');

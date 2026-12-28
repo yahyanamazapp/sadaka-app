@@ -4,6 +4,7 @@ const path = require('node:path');
 const express = require('express');
 
 const { validateAddress } = require('./validate');
+const { SETTLEMENTS, findSettlement } = require('./settlements');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_POSTS = 15;
@@ -82,6 +83,7 @@ function createApp({ store, storage }) {
       const addresses = await store.list();
       res.json({
         addresses,
+        settlements: SETTLEMENTS,
         storage: { mode: storage.mode, persistent: storage.persistent },
       });
     } catch (error) {
@@ -115,13 +117,16 @@ function createApp({ store, storage }) {
         });
       }
 
-      // Если такой город уже есть в другом регистре, используем его написание.
+      // Если такой город уже есть в адресах или в справочнике Ингушетии,
+      // используем его написание, чтобы не плодить дубли в другом регистре.
       const existing = await store.list();
       const cityKey = data.city.toLocaleLowerCase('ru-RU');
       const knownCity = existing.find(
         (item) => item.city.toLocaleLowerCase('ru-RU') === cityKey,
       );
+      const knownSettlement = findSettlement(data.city);
       if (knownCity) data.city = knownCity.city;
+      else if (knownSettlement) data.city = knownSettlement.name;
 
       const address = await store.add(data);
       return res.status(201).json({ address });

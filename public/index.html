@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Садака — помощь рядом</title>
-  <meta name="description" content="Садака — адреса людей, которым нужна помощь, по городам. Выберите город или добавьте адрес.">
+  <meta name="description" content="Садака — адреса людей, которым нужна помощь, по городам и сёлам Ингушетии. Выберите город или село или добавьте адрес.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f5f2">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -127,7 +127,7 @@
       <div class="hero-copy">
         <p class="eyebrow">Садака · Помощь рядом</p>
         <h1 id="hero-title">Помощь рядом</h1>
-        <p class="lead">Адреса людей, которым нужна помощь. Выберите город или добавьте свой адрес — его увидят те, кто готов помочь.</p>
+        <p class="lead">Адреса людей, которым нужна помощь в Ингушетии. Выберите город или село — или добавьте свой адрес, его увидят те, кто готов помочь.</p>
       </div>
       <dl class="hero-stats" aria-label="Сводка">
         <div>
@@ -135,32 +135,32 @@
           <dd id="stat-total">—</dd>
         </div>
         <div>
-          <dt>Городов</dt>
+          <dt>Городов и сёл</dt>
           <dd id="stat-cities">—</dd>
         </div>
       </dl>
     </section>
 
     <section class="directory container" aria-label="Адреса помощи">
-      <aside class="cities-panel" aria-label="Выбор города">
+      <aside class="cities-panel" aria-label="Выбор города или села">
         <div class="panel-heading">
-          <h2 class="section-title">Города</h2>
+          <h2 class="section-title">Города и сёла</h2>
           <span class="panel-count" id="cities-total"></span>
         </div>
         <label class="search-field city-search" for="city-search-side">
           <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
-          <input class="input search-input" id="city-search-side" type="search" placeholder="Найти город" autocomplete="off" enterkeyhint="search">
+          <input class="input search-input" id="city-search-side" type="search" placeholder="Найти город или село" autocomplete="off" enterkeyhint="search">
         </label>
         <div class="city-list" id="cities-side-list"></div>
-        <p class="muted small" id="cities-side-empty" hidden>Город не найден</p>
+        <p class="muted small" id="cities-side-empty" hidden>Ничего не найдено</p>
       </aside>
 
       <section class="addresses" aria-labelledby="city-heading">
         <button class="mobile-city" id="city-select-mobile" type="button" aria-haspopup="dialog" aria-controls="city-dialog">
           <span class="mobile-city-copy">
-            <span class="eyebrow">Город</span>
-            <span class="mobile-city-name" id="mobile-city-name">Выбрать город</span>
-            <span class="mobile-city-meta" id="mobile-city-meta">Поиск по городам</span>
+            <span class="eyebrow">Город или село</span>
+            <span class="mobile-city-name" id="mobile-city-name">Выбрать место</span>
+            <span class="mobile-city-meta" id="mobile-city-meta">Поиск по Ингушетии</span>
           </span>
           <span class="mobile-city-icon" aria-hidden="true">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
@@ -170,7 +170,7 @@
         <header class="city-header">
           <div>
             <p class="eyebrow">Адреса помощи</p>
-            <h2 class="city-title" id="city-heading">Выберите город</h2>
+            <h2 class="city-title" id="city-heading">Выберите город или село</h2>
           </div>
           <p class="city-meta" id="city-meta"></p>
         </header>
@@ -231,8 +231,8 @@
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
-        <p class="eyebrow">Города</p>
-        <h2 class="sheet-title" id="city-dialog-title">Выберите город</h2>
+        <p class="eyebrow">Города и сёла Ингушетии</p>
+        <h2 class="sheet-title" id="city-dialog-title">Выберите город или село</h2>
       </div>
       <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
@@ -241,13 +241,13 @@
     <div class="sheet-body">
       <label class="search-field" for="city-search-sheet">
         <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
-        <input class="input search-input" id="city-search-sheet" type="search" placeholder="Найти город" autocomplete="off" enterkeyhint="search">
+        <input class="input search-input" id="city-search-sheet" type="search" placeholder="Найти город или село" autocomplete="off" enterkeyhint="search">
       </label>
       <div class="city-list city-list--sheet" id="cities-sheet-list"></div>
-      <p class="muted city-sheet-empty" id="cities-sheet-empty" hidden>Такого города пока нет. Его можно добавить вместе с адресом.</p>
+      <p class="muted city-sheet-empty" id="cities-sheet-empty" hidden>Такого города или села пока нет. Его можно добавить вместе с адресом.</p>
       <button class="button button--outline button--full city-sheet-add" id="city-sheet-add" type="button">
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>
-        <span>Добавить адрес в другом городе</span>
+        <span>Добавить адрес в другом месте</span>
       </button>
     </div>
   </dialog>
@@ -347,7 +347,7 @@
         <div class="form-error" id="form-error" role="alert" hidden></div>
 
         <fieldset class="form-field" id="field-city">
-          <legend class="label">Город <span class="req" aria-hidden="true">*</span></legend>
+          <legend class="label">Город или село <span class="req" aria-hidden="true">*</span></legend>
           <div class="segmented" id="city-mode-switch">
             <label class="segmented-option">
               <input type="radio" name="cityMode" value="existing" checked>
@@ -355,17 +355,17 @@
             </label>
             <label class="segmented-option">
               <input type="radio" name="cityMode" value="new">
-              <span>Новый город</span>
+              <span>Другой</span>
             </label>
           </div>
           <div id="city-existing-wrap">
             <div class="select-wrap">
-              <select class="input select" id="add-city-select" aria-label="Город из списка"></select>
+              <select class="input select" id="add-city-select" aria-label="Город или село из списка"></select>
               <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
             </div>
           </div>
           <div id="city-new-wrap" hidden>
-            <input class="input" id="add-city-new" type="text" maxlength="80" placeholder="Например, Нальчик" autocomplete="off" aria-label="Название нового города">
+            <input class="input" id="add-city-new" type="text" maxlength="80" placeholder="Название города или села" autocomplete="off" aria-label="Название нового города или села">
           </div>
           <p class="field-error" id="err-city" hidden></p>
         </fieldset>

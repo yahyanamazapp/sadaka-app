@@ -15,6 +15,8 @@ let store;
 let server;
 let baseUrl;
 
+const INGUSH_CITIES = ['Карабулак', 'Магас', 'Малгобек', 'Назрань', 'Сунжа'];
+
 before(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sadaka-api-'));
   filePath = path.join(dataDir, 'addresses.json');
@@ -49,7 +51,7 @@ async function postAddress(payload) {
 
 function validPayload(overrides = {}) {
   return {
-    city: 'Грозный',
+    city: 'Назрань',
     address: 'ул. Мира, 15',
     who: 'Семья с детьми',
     category: 'food',
@@ -60,7 +62,7 @@ function validPayload(overrides = {}) {
   };
 }
 
-test('GET /api/addresses отдаёт демо-адреса и сведения о хранилище', async () => {
+test('GET /api/addresses отдаёт демо-адреса, справочник Ингушетии и сведения о хранилище', async () => {
   const response = await fetch(`${baseUrl}/api/addresses`);
   assert.equal(response.status, 200);
   const csp = response.headers.get('content-security-policy') || '';
@@ -71,17 +73,56 @@ test('GET /api/addresses отдаёт демо-адреса и сведения 
   const data = await response.json();
   assert.equal(data.storage.mode, 'file');
   assert.equal(data.storage.persistent, false);
-  assert.equal(data.addresses.length, 6);
+  assert.equal(data.addresses.length, 9);
   assert.ok(data.addresses.every((item) => item.isDemo === true));
 
   const counts = {};
   for (const item of data.addresses) counts[item.city] = (counts[item.city] || 0) + 1;
-  assert.deepEqual(counts, { Грозный: 3, Махачкала: 2, Казань: 1 });
+  assert.deepEqual(counts, {
+    Назрань: 3,
+    Сунжа: 1,
+    Магас: 1,
+    Карабулак: 1,
+    Малгобек: 1,
+    Экажево: 1,
+    Джейрах: 1,
+  });
+
   const categories = new Set(data.addresses.map((item) => item.category));
   assert.deepEqual(
     [...categories].sort(),
     ['clothing', 'food', 'housing', 'medicine', 'other'],
   );
+
+  // Справочник: 5 городов и 117 сельских населённых пунктов Ингушетии.
+  assert.ok(Array.isArray(data.settlements));
+  assert.equal(data.settlements.length, 122);
+  const names = data.settlements.map((item) => item.name);
+  assert.equal(new Set(names).size, 122);
+  const types = data.settlements.reduce((acc, item) => {
+    acc[item.type] = (acc[item.type] || 0) + 1;
+    return acc;
+  }, {});
+  assert.deepEqual(types, { city: 5, village: 114, stanitsa: 3 });
+
+  for (const city of INGUSH_CITIES) {
+    assert.ok(data.settlements.some((item) => item.name === city && item.type === 'city'), city);
+  }
+  for (const name of [
+    'Джейрах',
+    'Экажево',
+    'Вознесенская',
+    'Али-Юрт',
+    'Гейрбек-Юрт',
+    'Новый Редант',
+    'Нижние Ачалуки',
+    'Яндаре',
+    'Нестеровская',
+    'Троицкая',
+    'Фуртоуг',
+  ]) {
+    assert.ok(names.includes(name), `в справочнике нет населённого пункта ${name}`);
+  }
 });
 
 test('POST /api/addresses проверяет обязательные поля', async () => {
@@ -103,15 +144,15 @@ test('POST /api/addresses проверяет обязательные поля',
   assert.ok(shortData.errors.consent);
 });
 
-test('POST /api/addresses добавляет адрес в существующий город и отдаёт его первым', async () => {
+test('POST /api/addresses добавляет адрес в Назрань и отдаёт его первым', async () => {
   const before = await getAddresses();
   const response = await postAddress(
-    validPayload({ city: 'грозный', address: 'ул. Мира, 15', contact: '' }),
+    validPayload({ city: 'назрань', address: 'ул. Мира, 15', contact: '' }),
   );
   assert.equal(response.status, 201);
   const { address } = await response.json();
   assert.ok(address.id);
-  assert.equal(address.city, 'Грозный');
+  assert.equal(address.city, 'Назрань');
   assert.equal(address.isDemo, false);
   assert.equal(address.contact, '');
   assert.equal(address.category, 'food');
@@ -120,7 +161,7 @@ test('POST /api/addresses добавляет адрес в существующ�
   assert.equal(afterData.addresses.length, before.addresses.length + 1);
   assert.equal(afterData.addresses[0].id, address.id);
   assert.equal(afterData.addresses[0].isDemo, false);
-  assert.equal(afterData.addresses[0].city, 'Грозный');
+  assert.equal(afterData.addresses[0].city, 'Назрань');
 });
 
 test('POST /api/addresses создаёт новый город, сохраняет контакт и произвольный текст', async () => {
@@ -149,6 +190,29 @@ test('POST /api/addresses создаёт новый город, сохраняе
   assert.ok(cities.has('Нальчик'));
 });
 
+test('новое название села из справочника приводится к официальному написанию', async () => {
+  const response = await postAddress(
+    validPayload({
+      city: 'али-юрт',
+      address: 'ул. Школьная, 3',
+      who: 'Семья с детьми',
+      category: 'clothing',
+      description: 'Нужна детская одежда для двоих детей.',
+      contact: '',
+    }),
+  );
+  assert.equal(response.status, 201);
+  const { address } = await response.json();
+  assert.equal(address.city, 'Али-Юрт');
+  assert.equal(address.isDemo, false);
+
+  const data = await getAddresses();
+  const inCity = data.addresses.filter((item) => item.city === 'Али-Юрт');
+  assert.equal(inCity.length, 1);
+  assert.equal(inCity[0].address, 'ул. Школьная, 3');
+  assert.equal(data.addresses.some((item) => item.city === 'али-юрт'), false);
+});
+
 test('ловушка для ботов не сохраняет адрес', async () => {
   const before = await getAddresses();
   const response = await postAddress(validPayload({ website: 'https://spam.example' }));
@@ -162,13 +226,14 @@ test('ловушка для ботов не сохраняет адрес', asyn
 test('адреса сохраняются в файле и переживают повторное открытие хранилища', async () => {
   const before = await getAddresses();
   const realCount = before.addresses.filter((item) => !item.isDemo).length;
-  assert.ok(realCount >= 2);
+  assert.ok(realCount >= 3);
 
   const reopened = new FileStore({ filePath, seed: true });
   await reopened.init();
   const list = await reopened.list();
   assert.equal(list.length, before.addresses.length);
   assert.ok(list.some((item) => item.city === 'Нальчик'));
+  assert.ok(list.some((item) => item.city === 'Али-Юрт'));
   assert.ok(list.some((item) => item.address === 'ул. Толстого, 5'));
   assert.equal(list[0].isDemo, false);
 });
@@ -205,6 +270,7 @@ test('статика отдаётся с корректными типами и 
   assert.match(html, /Садака — помощь рядом/);
   assert.match(html, /id="add-form"/);
   assert.match(html, /id="city-dialog"/);
+  assert.match(html, /Города и сёла/);
   assert.doesNotMatch(html, /style="/);
 
   const script = await fetch(`${baseUrl}/app.js`);

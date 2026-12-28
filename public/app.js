@@ -41,6 +41,7 @@ const FIELD_ORDER = Object.freeze([
 
 const state = {
   addresses: null,
+  settlements: [],
   storage: null,
   city: null,
   query: '',
@@ -90,10 +91,6 @@ function countLabel(n) {
   return `${n} ${plural(n, 'адрес', 'адреса', 'адресов')}`;
 }
 
-function cityCountLabel(n) {
-  return `${n} ${plural(n, 'город', 'города', 'городов')}`;
-}
-
 function normalizeAddress(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
   const category = CATEGORY_LABELS[raw.category] ? raw.category : 'other';
@@ -108,6 +105,24 @@ function normalizeAddress(raw) {
     isDemo: Boolean(raw.isDemo),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
   };
+}
+
+const SETTLEMENT_TYPES = new Set(['city', 'village', 'stanitsa']);
+
+function normalizeSettlements(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of raw) {
+    const name = item && typeof item.name === 'string' ? item.name.trim() : '';
+    if (!name) continue;
+    const key = name.toLocaleLowerCase('ru-RU');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const type = SETTLEMENT_TYPES.has(item.type) ? item.type : 'village';
+    result.push({ name, type });
+  }
+  return result;
 }
 
 function fullAddress(item) {
@@ -223,16 +238,32 @@ function saveCity(name) {
 
 /* ---------- Данные и города ---------- */
 
-function groupCities(addresses) {
+function groupCities(addresses, settlements = state.settlements) {
   const map = new Map();
+
+  for (const settlement of settlements || []) {
+    const key = settlement.name.toLocaleLowerCase('ru-RU');
+    if (map.has(key)) continue;
+    map.set(key, {
+      key,
+      name: settlement.name,
+      type: settlement.type,
+      items: [],
+    });
+  }
+
   for (const item of addresses || []) {
     const key = item.city.toLocaleLowerCase('ru-RU');
-    if (!map.has(key)) map.set(key, { key, name: item.city, items: [] });
+    if (!map.has(key)) {
+      map.set(key, { key, name: item.city, type: 'other', items: [] });
+    }
     map.get(key).items.push(item);
   }
-  return [...map.values()].sort(
-    (a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, 'ru'),
-  );
+
+  return [...map.values()].sort((a, b) => {
+    if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+    return a.name.localeCompare(b.name, 'ru');
+  });
 }
 
 function pickCity(groups) {
@@ -245,7 +276,17 @@ function pickCity(groups) {
   const savedGroup = saved
     ? groups.find((group) => group.name.toLocaleLowerCase('ru-RU') === saved)
     : null;
-  state.city = savedGroup ? savedGroup.name : groups[0].name;
+  if (savedGroup) {
+    state.city = savedGroup.name;
+    return;
+  }
+  const populated = groups.find((group) => group.items.length > 0);
+  if (populated) {
+    state.city = populated.name;
+    return;
+  }
+  const firstCity = groups.find((group) => group.type === 'city') || groups[0];
+  state.city = firstCity.name;
 }
 
 async function loadAddresses() {
@@ -263,6 +304,7 @@ async function loadAddresses() {
     const data = await response.json();
     if (!data || !Array.isArray(data.addresses)) throw new Error('Неожиданный ответ сервера');
     state.addresses = data.addresses.map(normalizeAddress).filter(Boolean);
+    state.settlements = normalizeSettlements(data.settlements);
     state.storage =
       data.storage && typeof data.storage === 'object'
         ? { mode: data.storage.mode, persistent: Boolean(data.storage.persistent) }
@@ -271,6 +313,7 @@ async function loadAddresses() {
   } catch (error) {
     console.error('Не удалось загрузить адреса:', error);
     state.addresses = null;
+    state.settlements = [];
     state.storage = null;
     state.loadError = true;
   } finally {
@@ -295,7 +338,8 @@ function render() {
 
   els.statTotal.textContent = state.addresses ? String(state.addresses.length) : '—';
   els.statCities.textContent = state.addresses ? String(groups.length) : '—';
-  els.citiesTotal.textContent = state.addresses ? cityCountLabel(groups.length) : '';
+  els.citiesTotal.textContent = state.addresses ? String(groups.length) : '';
+  els.citiesTotal.setAttribute('aria-label', 'Населённых пунктов');
 
   renderStorageNote();
   renderCityLists(groups);
@@ -327,11 +371,11 @@ function render() {
   if (!groups.length) {
     renderNoCities();
     setCityHeader({
-      title: 'Пока нет городов',
+      title: 'Пока нет городов и сёл',
       meta: '',
-      mobileTitle: 'Добавить город',
+      mobileTitle: 'Добавить адрес',
       mobileMeta: 'Пока нет ни одного адреса',
-      ariaLabel: 'Пока нет городов. Добавить адрес',
+      ariaLabel: 'Пока нет городов и сёл. Добавить адрес',
     });
     return;
   }
@@ -342,8 +386,8 @@ function render() {
     title: group.name,
     meta: countLabel(group.items.length),
     mobileTitle: group.name,
-    mobileMeta: `${countLabel(group.items.length)} · сменить город`,
-    ariaLabel: `Город: ${group.name}, ${countLabel(group.items.length)}. Изменить город`,
+    mobileMeta: `${countLabel(group.items.length)} · сменить город или село`,
+    ariaLabel: `Город или село: ${group.name}, ${countLabel(group.items.length)}. Изменить`,
   });
   els.addressSearchClear.hidden = els.addressSearch.value.length === 0;
   renderResults(group);
@@ -398,6 +442,7 @@ function renderCityList(container, groups, query, sheet) {
     button.type = 'button';
     button.className = sheet ? 'city-row city-row--sheet' : 'city-row';
     button.setAttribute('aria-current', group.name === state.city ? 'true' : 'false');
+    button.dataset.empty = group.items.length === 0 ? 'true' : 'false';
 
     const name = document.createElement('span');
     name.className = 'city-row-name';
@@ -507,7 +552,7 @@ function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hidd
   if (group.items.length === 0) {
     icon = 'i-pin';
     title = 'Пока нет адресов';
-    text = 'В этом городе ещё никто не добавил адрес. Вы можете сделать это первым.';
+    text = 'В этом населённом пункте ещё никто не добавил адрес. Вы можете сделать это первым.';
     actionText = 'Добавить адрес';
     action = () => openAddDialog();
   } else if (filteredCount === 0) {
@@ -532,7 +577,7 @@ function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hidd
   } else {
     icon = 'i-pin';
     title = 'Пока нет адресов';
-    text = 'В этом городе ещё никто не добавил адрес. Вы можете сделать это первым.';
+    text = 'В этом населённом пункте ещё никто не добавил адрес. Вы можете сделать это первым.';
     actionText = 'Добавить адрес';
     action = () => openAddDialog();
   }
@@ -899,16 +944,35 @@ function populateCitySelect(groups) {
   if (!groups.length) {
     const option = document.createElement('option');
     option.value = '';
-    option.textContent = 'Город ещё не добавлен';
+    option.textContent = 'Населённый пункт ещё не добавлен';
     fragment.appendChild(option);
-  } else {
-    for (const group of groups) {
+    els.addCitySelect.replaceChildren(fragment);
+    return;
+  }
+
+  const referenceTypes = new Set(['city', 'village', 'stanitsa']);
+  const cities = groups
+    .filter((group) => group.type === 'city' || !referenceTypes.has(group.type))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const rural = groups
+    .filter((group) => group.type === 'village' || group.type === 'stanitsa')
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+  const appendGroup = (label, items) => {
+    if (!items.length) return;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = label;
+    for (const group of items) {
       const option = document.createElement('option');
       option.value = group.name;
       option.textContent = group.name;
-      fragment.appendChild(option);
+      optgroup.appendChild(option);
     }
-  }
+    fragment.appendChild(optgroup);
+  };
+
+  appendGroup('Города', cities);
+  appendGroup('Сёла и станицы', rural);
   els.addCitySelect.replaceChildren(fragment);
 }
 
@@ -1018,13 +1082,13 @@ function readForm() {
 function validateForm(data) {
   const errors = {};
   if (data.cityMode === 'existing') {
-    if (!data.city) errors.city = 'Выберите город.';
+    if (!data.city) errors.city = 'Выберите город или село.';
   } else if (!data.city) {
-    errors.city = 'Укажите город.';
+    errors.city = 'Укажите город или село.';
   } else if (data.city.length < 2) {
-    errors.city = 'Название города слишком короткое.';
+    errors.city = 'Название города или села слишком короткое.';
   } else if (data.city.length > 80) {
-    errors.city = 'Название города слишком длинное (до 80 символов).';
+    errors.city = 'Название слишком длинное (до 80 символов).';
   }
 
   if (!data.address) {
