@@ -217,7 +217,7 @@ test.describe('Садака — десктоп', () => {
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme-pref', 'dark');
-    await expect(page.locator('.brand')).toBeVisible();
+    await expect(page.locator('#brand-link')).toBeVisible();
 
     await page.locator('#theme-open').click();
     await themeDialog.locator('label.theme-option', { hasText: 'Светлая' }).click();
