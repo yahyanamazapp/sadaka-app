@@ -21,6 +21,8 @@ const outDir = path.join(root, '_site');
 const PUBLIC_FILES = [
   'index.html',
   'admin.html',
+  'privacy.html',
+  'terms.html',
   'styles.css',
   'app.js',
   'admin.js',
@@ -140,6 +142,10 @@ adminHtml = injectBackendConfig(adminHtml, 'admin.js');
 
 fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
 fs.writeFileSync(path.join(outDir, 'admin.html'), adminHtml, 'utf8');
+for (const page of ['privacy.html', 'terms.html']) {
+  const html = versionAssets(fs.readFileSync(path.join(outDir, page), 'utf8'));
+  fs.writeFileSync(path.join(outDir, page), html, 'utf8');
+}
 
 console.log(`[sadaka-pages] Готово: ${outDir}`);
 console.log(`[sadaka-pages] Населённых пунктов: ${SETTLEMENTS.length}, демо-адреса отключены`);

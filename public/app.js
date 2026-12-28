@@ -1803,7 +1803,7 @@ function validateForm(data) {
   }
 
   if (!data.consent) {
-    errors.consent = 'Нужно согласие на публикацию адреса.';
+    errors.consent = 'Нужно согласие на публикацию и обработку данных.';
   }
   return errors;
 }

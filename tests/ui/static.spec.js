@@ -169,4 +169,35 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('юридические страницы открываются и доступны из подвала', async ({ page }) => {
+    await page.goto('/sadaka-app/?static=1');
+    const footer = page.locator('.site-footer');
+    await expect(footer.locator('a[href="privacy.html"]')).toBeVisible();
+    await expect(footer.locator('a[href="terms.html"]')).toBeVisible();
+    await expect(footer).toContainText('не собирает денежные средства');
+
+    await page.goto('/sadaka-app/privacy.html');
+    await expect(page).toHaveTitle(/Политика конфиденциальности/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Политика конфиденциальности' }),
+    ).toBeVisible();
+    const privacy = page.locator('.legal');
+    await expect(privacy).toContainText('152-ФЗ');
+    await expect(privacy).toContainText('Supabase');
+    await expect(privacy).toContainText('Issues');
+    await expect(privacy.locator('a[href="terms.html"]').first()).toBeVisible();
+
+    await page.goto('/sadaka-app/terms.html');
+    await expect(page).toHaveTitle(/Пользовательское соглашение/);
+    const terms = page.locator('.legal');
+    await expect(terms).toContainText('не является благотворительной организацией');
+    await expect(terms).toContainText('18 лет');
+    await expect(terms.locator('a[href="privacy.html"]')).toHaveCount(2);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
 });
