@@ -411,7 +411,8 @@ function renderCityList(container, groups, query, sheet) {
     button.addEventListener('click', () => {
       const fromSheet = sheet;
       if (fromSheet && els.cityDialog.open) els.cityDialog.close();
-      selectCity(group.name, { scroll: fromSheet });
+      selectCity(group.name);
+      if (fromSheet) window.setTimeout(scrollToAddresses, 90);
     });
     fragment.appendChild(button);
   }
@@ -419,7 +420,7 @@ function renderCityList(container, groups, query, sheet) {
   container.replaceChildren(fragment);
 }
 
-function selectCity(name, { scroll = false } = {}) {
+function selectCity(name) {
   const changed = state.city !== name;
   state.city = name;
   if (changed) {
@@ -430,9 +431,6 @@ function selectCity(name, { scroll = false } = {}) {
     saveCity(name);
     syncCategoryChips();
     render();
-  }
-  if (scroll) {
-    scrollToAddresses();
   }
 }
 
