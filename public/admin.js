@@ -461,35 +461,28 @@ function bindEvents() {
 }
 
 function cacheElements() {
-  const ids = [
-    'admin-login',
-    'admin-panel',
-    'admin-login-form',
-    'admin-password',
-    'admin-password-toggle',
-    'admin-login-error',
-    'admin-login-submit',
-    'admin-unavailable',
-    'admin-summary',
-    'admin-search',
-    'admin-results-info',
-    'admin-refresh',
-    'admin-list',
-    'admin-empty',
-    'admin-empty-title',
-    'admin-empty-text',
-    'admin-empty-action',
-    'admin-logout',
-    'delete-dialog',
-    'delete-address',
-    'delete-confirm',
-    'toast',
-  ];
-  for (const id of ids) {
-    const key = id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-    els[key] = byId(id);
-  }
+  els.login = byId('admin-login');
+  els.panel = byId('admin-panel');
+  els.loginForm = byId('admin-login-form');
+  els.password = byId('admin-password');
+  els.toggle = byId('admin-password-toggle');
+  els.loginError = byId('admin-login-error');
+  els.loginSubmit = byId('admin-login-submit');
+  els.unavailable = byId('admin-unavailable');
+  els.summary = byId('admin-summary');
+  els.search = byId('admin-search');
+  els.resultsInfo = byId('admin-results-info');
+  els.refresh = byId('admin-refresh');
+  els.list = byId('admin-list');
+  els.empty = byId('admin-empty');
+  els.emptyTitle = byId('admin-empty-title');
+  els.emptyText = byId('admin-empty-text');
+  els.emptyAction = byId('admin-empty-action');
+  els.logout = byId('admin-logout');
+  els.deleteDialog = byId('delete-dialog');
   els.deleteAddress = byId('delete-address');
+  els.deleteConfirm = byId('delete-confirm');
+  els.toast = byId('toast');
 }
 
 async function init() {
