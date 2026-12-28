@@ -1,0 +1,22 @@
+{
+  "name": "sadaka",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Садака — помощь рядом. Адреса людей, которым нужна помощь, по городам.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/api.test.js",
+    "test:ui": "playwright test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

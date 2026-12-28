@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ru" data-theme="light" data-theme-pref="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Садака — помощь рядом</title>
+  <meta name="description" content="Садака — адреса людей, которым нужна помощь, по городам. Выберите город или добавьте адрес.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f5f2">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme-init.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">К содержанию</a>
+
+  <svg class="icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-mark" viewBox="0 0 28 28">
+      <path d="M14 25.5s8.6-7 8.6-13.4A8.6 8.6 0 0 0 5.4 12.1C5.4 18.5 14 25.5 14 25.5Z"/>
+      <path d="M14 15.4c-1.2-1-3.1-2.1-3.1-3.7a1.7 1.7 0 0 1 3.1-.9 1.7 1.7 0 0 1 3.1.9c0 1.6-1.9 2.7-3.1 3.7Z"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="6.5"/>
+      <path d="M16 16l4.5 4.5"/>
+    </symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24">
+      <path d="M12 21s7-5.9 7-11.2A7 7 0 1 0 5 9.8C5 15.1 12 21 12 21Z"/>
+      <circle cx="12" cy="9.8" r="2.2"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24">
+      <path d="M6 9l6 6 6-6"/>
+    </symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24">
+      <path d="M9 6l6 6-6 6"/>
+    </symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+      <path d="M7 17L17 7M8.5 7H17v8.5"/>
+    </symbol>
+    <symbol id="i-navigation" viewBox="0 0 24 24">
+      <path d="M21.5 2.5L2.8 10.2c-.8.3-.7 1.5.1 1.7l6.8 1.8 1.8 6.8c.2.8 1.4.9 1.7.1L21.5 2.5Z"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="8" y="8" width="14" height="14" rx="2"/>
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+    </symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+    </symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24">
+      <path d="M20 14.5a2 2 0 0 1-2 2H9l-5 3.5V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8.5Z"/>
+      <path d="M8.5 9h7M8.5 12h4.5"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.6 8.6 0 1 0 10.7 10.7Z"/>
+    </symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24">
+      <rect x="3" y="4.5" width="18" height="12.5" rx="2"/>
+      <path d="M8 20.5h8M12 17v3.5"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="M5 12.5l4.5 4.5L19 7.5"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 11v5"/>
+      <circle cx="12" cy="7.6" r=".8" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>
+    </symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24">
+      <path d="M10.7 5.1A10.9 10.9 0 0 1 12 5c5.5 0 9 4.5 9.8 6.2.2.5.2 1.1 0 1.6-.3.7-.9 1.7-1.8 2.7"/>
+      <path d="M6.6 6.6C4.3 8.1 2.8 10.2 2.2 11.2c-.2.5-.2 1.1 0 1.6C3 14.5 6.5 19 12 19c1.3 0 2.5-.2 3.6-.6"/>
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>
+    </symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24">
+      <path d="M2.2 12C3 10 6.5 5.5 12 5.5S21 10 21.8 12c-.8 2-4.3 6.5-9.8 6.5S3 14 2.2 12Z"/>
+      <circle cx="12" cy="12" r="2.8"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M12 4l9 15.5H3L12 4Z"/>
+      <path d="M12 10v4M12 17h.01"/>
+    </symbol>
+    <symbol id="i-map" viewBox="0 0 24 24">
+      <path d="M3 6.5l6-2 6 2 6-2v13l-6 2-6-2-6 2v-13Z"/>
+      <path d="M9 4.5v13M15 6.5v13"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" id="brand-link" aria-label="Садака — в начало страницы">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+          <use href="#i-mark"></use>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">Садака</span>
+          <span class="brand-tagline">Помощь рядом</span>
+        </span>
+      </a>
+      <div class="header-actions">
+        <button class="icon-button" id="theme-open" type="button" aria-label="Тема оформления" title="Тема оформления" aria-haspopup="dialog">
+          <svg class="icon" aria-hidden="true" focusable="false"><use id="theme-open-icon" href="#i-monitor"></use></svg>
+        </button>
+        <button class="button button--primary button--header" id="add-open" type="button">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>
+          <span class="label-full">Добавить адрес</span>
+          <span class="label-short">Добавить</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero container" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">Садака · Помощь рядом</p>
+        <h1 id="hero-title">Помощь рядом</h1>
+        <p class="lead">Адреса людей, которым нужна помощь. Выберите город или добавьте свой адрес — его увидят те, кто готов помочь.</p>
+      </div>
+      <dl class="hero-stats" aria-label="Сводка">
+        <div>
+          <dt>Адресов</dt>
+          <dd id="stat-total">—</dd>
+        </div>
+        <div>
+          <dt>Городов</dt>
+          <dd id="stat-cities">—</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="directory container" aria-label="Адреса помощи">
+      <aside class="cities-panel" aria-label="Выбор города">
+        <div class="panel-heading">
+          <h2 class="section-title">Города</h2>
+          <span class="panel-count" id="cities-total"></span>
+        </div>
+        <label class="search-field city-search" for="city-search-side">
+          <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+          <input class="input search-input" id="city-search-side" type="search" placeholder="Найти город" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div class="city-list" id="cities-side-list"></div>
+        <p class="muted small" id="cities-side-empty" hidden>Город не найден</p>
+      </aside>
+
+      <section class="addresses" aria-labelledby="city-heading">
+        <button class="mobile-city" id="city-select-mobile" type="button" aria-haspopup="dialog" aria-controls="city-dialog">
+          <span class="mobile-city-copy">
+            <span class="eyebrow">Город</span>
+            <span class="mobile-city-name" id="mobile-city-name">Выбрать город</span>
+            <span class="mobile-city-meta" id="mobile-city-meta">Поиск по городам</span>
+          </span>
+          <span class="mobile-city-icon" aria-hidden="true">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
+          </span>
+        </button>
+
+        <header class="city-header">
+          <div>
+            <p class="eyebrow">Адреса помощи</p>
+            <h2 class="city-title" id="city-heading">Выберите город</h2>
+          </div>
+          <p class="city-meta" id="city-meta"></p>
+        </header>
+
+        <div class="toolbar">
+          <label class="search-field" for="address-search">
+            <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+            <input class="input search-input" id="address-search" type="search" placeholder="Поиск по адресам и описанию" autocomplete="off" enterkeyhint="search" aria-label="Поиск по адресам и описанию">
+            <button class="search-clear" id="address-search-clear" type="button" aria-label="Очистить поиск" hidden>
+              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+            </button>
+          </label>
+          <div class="filters" id="category-filters" role="group" aria-label="Тип помощи">
+            <button class="chip" type="button" data-category="all" aria-pressed="true">Все</button>
+            <button class="chip" type="button" data-category="food" aria-pressed="false">Продукты</button>
+            <button class="chip" type="button" data-category="clothing" aria-pressed="false">Одежда</button>
+            <button class="chip" type="button" data-category="medicine" aria-pressed="false">Лекарства</button>
+            <button class="chip" type="button" data-category="housing" aria-pressed="false">Оплата жилья</button>
+            <button class="chip" type="button" data-category="other" aria-pressed="false">Другое</button>
+          </div>
+        </div>
+
+        <div class="results-bar">
+          <p class="results-info" id="results-info" aria-live="polite" hidden></p>
+          <div class="results-actions">
+            <button class="text-button" id="demos-hide-all" type="button" hidden>Скрыть примеры</button>
+            <button class="text-button" id="demos-show-hidden" type="button" hidden>Показать примеры</button>
+          </div>
+        </div>
+
+        <div class="cards" id="cards" aria-busy="true">
+          <p class="loading" id="loading-text">Загружаем адреса…</p>
+        </div>
+
+        <div class="empty" id="empty-state" hidden>
+          <svg class="icon empty-icon" aria-hidden="true" focusable="false"><use id="empty-icon-use" href="#i-pin"></use></svg>
+          <h3 id="empty-title"></h3>
+          <p id="empty-text"></p>
+          <button class="button button--outline" id="empty-action" type="button" hidden></button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand">Садака <span aria-hidden="true">·</span> Помощь рядом</p>
+      <p class="footer-note" id="storage-note">
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-refresh"></use></svg>
+        <span id="storage-note-text">Загружаем сведения о хранилище…</span>
+      </p>
+      <p class="footer-fine">Адреса публичны и видны всем посетителям. Телефон указывается только по желанию.</p>
+    </div>
+  </footer>
+
+  <!-- Выбор города -->
+  <dialog class="sheet" id="city-dialog" aria-labelledby="city-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Города</p>
+        <h2 class="sheet-title" id="city-dialog-title">Выберите город</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <label class="search-field" for="city-search-sheet">
+        <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+        <input class="input search-input" id="city-search-sheet" type="search" placeholder="Найти город" autocomplete="off" enterkeyhint="search">
+      </label>
+      <div class="city-list city-list--sheet" id="cities-sheet-list"></div>
+      <p class="muted city-sheet-empty" id="cities-sheet-empty" hidden>Такого города пока нет. Его можно добавить вместе с адресом.</p>
+      <button class="button button--outline button--full city-sheet-add" id="city-sheet-add" type="button">
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>
+        <span>Добавить адрес в другом городе</span>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- Выбор навигатора -->
+  <dialog class="sheet sheet--compact" id="route-dialog" aria-labelledby="route-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Навигатор</p>
+        <h2 class="sheet-title" id="route-dialog-title">Маршрут</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <p class="route-address" id="route-address"></p>
+      <div class="route-list" id="route-list"></div>
+      <p class="hint route-hint" id="route-hint"></p>
+    </div>
+  </dialog>
+
+  <!-- Тема оформления -->
+  <dialog class="sheet sheet--compact" id="theme-dialog" aria-labelledby="theme-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Оформление</p>
+        <h2 class="sheet-title" id="theme-dialog-title">Тема</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="theme-options" role="radiogroup" aria-label="Тема оформления">
+        <label class="theme-option">
+          <input type="radio" name="theme-choice" value="light">
+          <span class="theme-option-body">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sun"></use></svg>
+            <span class="theme-option-text">
+              <span class="theme-option-name">Светлая</span>
+              <span class="theme-option-desc">Тёплый светлый фон и тёмный текст</span>
+            </span>
+            <svg class="icon icon--sm theme-option-check" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+          </span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme-choice" value="dark">
+          <span class="theme-option-body">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg>
+            <span class="theme-option-text">
+              <span class="theme-option-name">Тёмная</span>
+              <span class="theme-option-desc">Тёмный фон для вечера и слабого света</span>
+            </span>
+            <svg class="icon icon--sm theme-option-check" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+          </span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme-choice" value="system">
+          <span class="theme-option-body">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-monitor"></use></svg>
+            <span class="theme-option-text">
+              <span class="theme-option-name">Как в системе</span>
+              <span class="theme-option-desc">Следовать настройке iPhone или компьютера</span>
+            </span>
+            <svg class="icon icon--sm theme-option-check" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+          </span>
+        </label>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Добавление адреса -->
+  <dialog class="sheet sheet--form" id="add-dialog" aria-labelledby="add-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Новый адрес</p>
+        <h2 class="sheet-title" id="add-dialog-title">Добавить адрес</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть форму">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+
+    <form class="add-form" id="add-form" novalidate>
+      <div class="sheet-body">
+        <p class="form-intro">Расскажите, кому и где нужна помощь. Это займёт меньше минуты.</p>
+
+        <div class="notice" role="note">
+          <svg class="icon notice-icon" aria-hidden="true" focusable="false"><use href="#i-info"></use></svg>
+          <p><strong>Адрес будет опубликован</strong> и станет виден всем посетителям сайта. Не указывайте лишние персональные данные — достаточно короткого описания. Телефон добавляйте только с согласия человека.</p>
+        </div>
+
+        <div class="form-error" id="form-error" role="alert" hidden></div>
+
+        <fieldset class="form-field" id="field-city">
+          <legend class="label">Город <span class="req" aria-hidden="true">*</span></legend>
+          <div class="segmented" id="city-mode-switch">
+            <label class="segmented-option">
+              <input type="radio" name="cityMode" value="existing" checked>
+              <span>Из списка</span>
+            </label>
+            <label class="segmented-option">
+              <input type="radio" name="cityMode" value="new">
+              <span>Новый город</span>
+            </label>
+          </div>
+          <div id="city-existing-wrap">
+            <div class="select-wrap">
+              <select class="input select" id="add-city-select" aria-label="Город из списка"></select>
+              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
+            </div>
+          </div>
+          <div id="city-new-wrap" hidden>
+            <input class="input" id="add-city-new" type="text" maxlength="80" placeholder="Например, Нальчик" autocomplete="off" aria-label="Название нового города">
+          </div>
+          <p class="field-error" id="err-city" hidden></p>
+        </fieldset>
+
+        <div class="form-field">
+          <label class="label" for="add-address">Адрес <span class="req" aria-hidden="true">*</span></label>
+          <input class="input" id="add-address" name="address" type="text" maxlength="160" placeholder="Улица, дом" autocomplete="off" required aria-describedby="add-address-hint err-address">
+          <p class="hint" id="add-address-hint">Улица и дом. Квартиру можно не указывать.</p>
+          <p class="field-error" id="err-address" hidden></p>
+        </div>
+
+        <div class="form-field">
+          <label class="label" for="add-who">Кто нуждается <span class="req" aria-hidden="true">*</span></label>
+          <input class="input" id="add-who" name="who" type="text" maxlength="80" placeholder="Например, семья с детьми" autocomplete="off" required aria-describedby="err-who">
+          <p class="field-error" id="err-who" hidden></p>
+        </div>
+
+        <fieldset class="form-field" id="field-category">
+          <legend class="label">Что нужно <span class="req" aria-hidden="true">*</span></legend>
+          <div class="category-options">
+            <label class="choice"><input type="radio" name="category" value="food"><span>Продукты</span></label>
+            <label class="choice"><input type="radio" name="category" value="clothing"><span>Одежда</span></label>
+            <label class="choice"><input type="radio" name="category" value="medicine"><span>Лекарства</span></label>
+            <label class="choice"><input type="radio" name="category" value="housing"><span>Оплата жилья</span></label>
+            <label class="choice"><input type="radio" name="category" value="other"><span>Другое</span></label>
+          </div>
+          <p class="field-error" id="err-category" hidden></p>
+        </fieldset>
+
+        <div class="form-field">
+          <label class="label" for="add-description">Описание <span class="req" aria-hidden="true">*</span></label>
+          <textarea class="input textarea" id="add-description" name="description" rows="4" maxlength="600" placeholder="Что нужно и на какой срок. Чем конкретнее, тем проще помочь." required aria-describedby="add-description-hint err-description"></textarea>
+          <div class="hint-row">
+            <p class="hint" id="add-description-hint">Без диагнозов, номеров документов и лишних личных деталей.</p>
+            <p class="counter" id="desc-counter" aria-hidden="true">0 / 600</p>
+          </div>
+          <p class="field-error" id="err-description" hidden></p>
+        </div>
+
+        <div class="form-field">
+          <label class="label" for="add-contact">Контакт <span class="optional">необязательно</span></label>
+          <input class="input" id="add-contact" name="contact" type="text" maxlength="120" placeholder="Телефон, WhatsApp или Telegram" autocomplete="off" aria-describedby="add-contact-hint err-contact">
+          <p class="hint" id="add-contact-hint">Если указать телефон, в карточке появится кнопка «Позвонить».</p>
+          <p class="field-error" id="err-contact" hidden></p>
+        </div>
+
+        <div class="form-field consent-field" id="field-consent">
+          <label class="checkbox" for="add-consent">
+            <input type="checkbox" id="add-consent" name="consent">
+            <span class="checkbox-box" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+            </span>
+            <span>Согласен(на) на публикацию адреса, описания и контакта. Подтверждаю, что у людей, которым нужна помощь, есть согласие на публикацию.</span>
+          </label>
+          <p class="field-error" id="err-consent" hidden></p>
+        </div>
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="add-website">Website</label>
+          <input id="add-website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="sheet-foot">
+        <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>
+        <button class="button button--primary" id="add-submit" type="submit">Опубликовать адрес</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <template id="tpl-card">
+    <article class="card">
+      <div class="card-top">
+        <span class="badge-category" data-slot="category"></span>
+        <span class="badge-demo" data-slot="demo-badge">Пример</span>
+        <button class="text-button card-hide" type="button" data-action="hide" data-slot="hide" title="Скрыть пример на этом устройстве">
+          <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-eye-off"></use></svg>
+          <span>Скрыть</span>
+        </button>
+      </div>
+      <h3 class="card-title" data-slot="who"></h3>
+      <p class="card-address">
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-pin"></use></svg>
+        <span data-slot="address"></span>
+      </p>
+      <p class="card-description" data-slot="description"></p>
+      <p class="card-contact" data-slot="contact-row" hidden>
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use data-slot="contact-icon" href="#i-phone"></use></svg>
+        <span data-slot="contact"></span>
+      </p>
+      <div class="card-actions">
+        <button class="button button--primary button--sm" type="button" data-action="route">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-navigation"></use></svg>
+          <span>Маршрут</span>
+        </button>
+        <button class="button button--outline button--sm" type="button" data-action="copy">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-copy"></use></svg>
+          <span>Скопировать адрес</span>
+        </button>
+        <a class="button button--outline button--sm" data-slot="call" data-action="call" href="#" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg>
+          <span>Позвонить</span>
+        </a>
+      </div>
+    </article>
+  </template>
+</body>
+</html>
