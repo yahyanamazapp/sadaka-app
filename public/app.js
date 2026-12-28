@@ -20,6 +20,8 @@ const STORAGE_KEYS = Object.freeze({
   theme: 'sadaka.theme',
   city: 'sadaka.city',
   hiddenDemos: 'sadaka.hiddenDemos',
+  favorites: 'sadaka.favorites.v1',
+  deviceId: 'sadaka.deviceId.v1',
 });
 
 const THEME_COLORS = Object.freeze({
@@ -84,6 +86,9 @@ const state = {
   query: '',
   category: 'all',
   hiddenDemos: new Set(),
+  favorites: [],
+  doneOpen: false,
+  reportTarget: null,
   cityQuerySide: '',
   cityQuerySheet: '',
   newId: null,
@@ -140,6 +145,8 @@ function normalizeAddress(raw) {
     description: String(raw.description || '').trim(),
     contact: String(raw.contact || '').trim(),
     isDemo: Boolean(raw.isDemo),
+    helpDone: Boolean(raw.helpDone),
+    hidden: Boolean(raw.hidden),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
   };
 }
@@ -315,6 +322,72 @@ function canonicalCityName(name) {
   return name.charAt(0).toLocaleUpperCase('ru-RU') + name.slice(1);
 }
 
+/* ---------- Избранное, устройство, общая база ---------- */
+
+function readFavorites() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.favorites);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeAddress).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function saveFavorites() {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(state.favorites));
+  } catch {
+    // localStorage может быть недоступен — избранное просто не сохранится
+  }
+}
+
+function isFavorite(id) {
+  return state.favorites.some((item) => item.id === id);
+}
+
+let memoryDeviceId = '';
+
+function getDeviceId() {
+  try {
+    let id = window.localStorage.getItem(STORAGE_KEYS.deviceId);
+    if (!id) {
+      id =
+        window.crypto && typeof window.crypto.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(STORAGE_KEYS.deviceId, id);
+    }
+    return id;
+  } catch {
+    if (!memoryDeviceId) {
+      memoryDeviceId = `dev-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+    }
+    return memoryDeviceId;
+  }
+}
+
+function isSharedBackend() {
+  return STATIC_MODE && BACKEND.type === 'supabase' && state.staticBackend === 'supabase';
+}
+
+async function callSupabaseRpc(name, body) {
+  const response = await fetch(`${BACKEND.url}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: {
+      apikey: BACKEND.anonKey,
+      Authorization: `Bearer ${BACKEND.anonKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`RPC ${name}: HTTP ${response.status}`);
+  return response.json();
+}
+
 /* ---------- Данные и города ---------- */
 
 function groupCities(addresses, settlements = state.settlements) {
@@ -332,6 +405,7 @@ function groupCities(addresses, settlements = state.settlements) {
   }
 
   for (const item of addresses || []) {
+    if (item.hidden) continue;
     const key = item.city.toLocaleLowerCase('ru-RU');
     if (!map.has(key)) {
       map.set(key, { key, name: item.city, type: 'other', items: [] });
@@ -397,6 +471,8 @@ function mapSupabaseAddress(row) {
     description: row.description,
     contact: row.contact,
     isDemo: Boolean(row.is_demo),
+    helpDone: Boolean(row.help_done),
+    hidden: Boolean(row.hidden),
     createdAt: row.created_at,
   });
 }
@@ -511,10 +587,13 @@ function render() {
   const groups = state.addresses ? groupCities(state.addresses) : [];
   if (state.addresses) pickCity(groups);
 
-  els.statTotal.textContent = state.addresses ? String(state.addresses.length) : '—';
+  els.statTotal.textContent = state.addresses
+    ? String(state.addresses.filter((item) => !item.hidden).length)
+    : '—';
   els.statCities.textContent = state.addresses ? String(groups.length) : '—';
   els.citiesTotal.textContent = state.addresses ? String(groups.length) : '';
   els.citiesTotal.setAttribute('aria-label', 'Населённых пунктов');
+  renderFavoritesCount();
 
   renderStorageNote();
   renderCityLists(groups);
@@ -671,6 +750,7 @@ function selectCity(name) {
     state.query = '';
     state.category = 'all';
     state.newId = null;
+    state.doneOpen = false;
     els.addressSearch.value = '';
     saveCity(name);
     syncCategoryChips();
@@ -688,34 +768,40 @@ function renderAddressSearchControls() {
   els.addressSearchClear.hidden = els.addressSearch.value.length === 0;
 }
 
+function matchesAddressSearch(item, q) {
+  if (!q) return true;
+  const haystack = [
+    item.who,
+    item.address,
+    item.description,
+    item.contact,
+    item.city,
+    CATEGORY_LABELS[item.category],
+  ]
+    .join(' ')
+    .toLocaleLowerCase('ru-RU');
+  return haystack.includes(q);
+}
+
 function renderResults(group) {
   const all = group.items;
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
+  const neededOnly = state.category === 'needed';
   const filtered = all.filter((item) => {
+    if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
     if (state.category !== 'all' && item.category !== state.category) return false;
-    if (!q) return true;
-    const haystack = [
-      item.who,
-      item.address,
-      item.description,
-      item.contact,
-      item.city,
-      CATEGORY_LABELS[item.category],
-    ]
-      .join(' ')
-      .toLocaleLowerCase('ru-RU');
-    return haystack.includes(q);
+    return matchesAddressSearch(item, q);
   });
-  const visible = filtered.filter(
-    (item) => !(item.isDemo && state.hiddenDemos.has(item.id)),
-  );
+  const visible = filtered.filter((item) => !(item.isDemo && state.hiddenDemos.has(item.id)));
+  const active = visible.filter((item) => !item.helpDone);
+  const done = neededOnly ? [] : visible.filter((item) => item.helpDone);
   const demosInCity = all.filter((item) => item.isDemo);
   const hiddenDemosInCity = demosInCity.filter((item) => state.hiddenDemos.has(item.id));
   const visibleDemosInCity = demosInCity.filter((item) => !state.hiddenDemos.has(item.id));
   const filtersActive = Boolean(q) || state.category !== 'all';
 
   els.resultsInfo.hidden = !filtersActive;
-  els.resultsInfo.textContent = filtersActive ? `Найдено: ${filtered.length}` : '';
+  els.resultsInfo.textContent = filtersActive ? `Найдено: ${visible.length}` : '';
   els.demosHideAll.hidden = visibleDemosInCity.length === 0;
   els.demosShowHidden.hidden = hiddenDemosInCity.length === 0;
   els.demosShowHidden.textContent = `Показать примеры (${hiddenDemosInCity.length})`;
@@ -723,7 +809,7 @@ function renderResults(group) {
   els.cards.setAttribute('aria-busy', 'false');
   els.cards.replaceChildren();
 
-  if (visible.length === 0) {
+  if (active.length === 0 && done.length === 0) {
     els.cards.hidden = true;
     showEmptyFor(group, {
       filteredCount: filtered.length,
@@ -737,8 +823,30 @@ function renderResults(group) {
   els.emptyState.hidden = true;
   els.cards.hidden = false;
   const fragment = document.createDocumentFragment();
-  for (const item of visible) fragment.appendChild(buildCard(item));
+  for (const item of active) fragment.appendChild(buildCard(item));
+  if (done.length > 0) fragment.appendChild(buildDoneBlock(done));
   els.cards.appendChild(fragment);
+}
+
+function buildDoneBlock(items) {
+  const details = document.createElement('details');
+  details.className = 'done-block';
+  details.id = 'done-block';
+  details.open = state.doneOpen;
+  details.addEventListener('toggle', () => {
+    state.doneOpen = details.open;
+  });
+
+  const summary = document.createElement('summary');
+  summary.className = 'done-summary';
+  summary.textContent = `Помощь оказана · ${countLabel(items.length)}`;
+  details.appendChild(summary);
+
+  const list = document.createElement('div');
+  list.className = 'done-list';
+  for (const item of items) list.appendChild(buildCard(item));
+  details.appendChild(list);
+  return details;
 }
 
 function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hiddenDemosInCity }) {
@@ -958,11 +1066,32 @@ function buildCard(item) {
     slot('hide').hidden = true;
   }
 
+  if (item.helpDone) {
+    node.classList.add('card--done');
+    slot('done-badge').hidden = false;
+    slot('done-label').textContent = 'Отменить';
+    slot('done').setAttribute('aria-pressed', 'true');
+    slot('done').setAttribute('aria-label', 'Отменить отметку «Помощь оказана»');
+  }
+
+  const shared = isSharedBackend();
+  slot('done').hidden = !shared;
+  slot('report').hidden = !shared;
+
+  const favoriteButton = slot('favorite');
+  const favorite = isFavorite(item.id);
+  favoriteButton.setAttribute('aria-pressed', favorite ? 'true' : 'false');
+  slot('favorite-label').textContent = favorite ? 'В избранном' : 'В избранное';
+
   if (state.newId === item.id) node.classList.add('card--new');
   node.dataset.id = item.id;
 
   node.querySelector('[data-action="route"]').addEventListener('click', () => openRouteDialog(item));
   node.querySelector('[data-action="copy"]').addEventListener('click', () => handleCopy(item));
+  node.querySelector('[data-action="share"]').addEventListener('click', () => handleShare(item));
+  favoriteButton.addEventListener('click', () => toggleFavorite(item));
+  slot('done').addEventListener('click', (event) => toggleHelpDone(item, event.currentTarget));
+  slot('report').addEventListener('click', () => openReportDialog(item));
   if (item.isDemo) {
     slot('hide').addEventListener('click', () => hideDemo(item.id));
   }
@@ -1019,6 +1148,326 @@ async function copyToClipboard(text) {
 async function handleCopy(item) {
   const ok = await copyToClipboard(fullAddress(item));
   showToast(ok ? 'Адрес скопирован' : 'Не удалось скопировать адрес. Попробуйте выделить его вручную.');
+}
+
+/* ---------- Поделиться ---------- */
+
+function shareUrl() {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function buildShareText(item) {
+  return [
+    item.who,
+    fullAddress(item),
+    `${CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other}: ${item.description}`,
+  ].join('\n');
+}
+
+async function handleShare(item) {
+  const text = buildShareText(item);
+  const url = shareUrl();
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Садака — помощь рядом', text, url });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  const ok = await copyToClipboard(`${text}\n${url}`);
+  showToast(
+    ok
+      ? 'Текст скопирован — можно отправить в мессенджере'
+      : 'Не удалось скопировать текст. Попробуйте ещё раз.',
+  );
+}
+
+/* ---------- Избранное ---------- */
+
+function renderFavoritesCount() {
+  const count = state.favorites.length;
+  els.favoritesCount.hidden = count === 0;
+  els.favoritesCount.textContent = count > 0 ? String(count) : '';
+  els.favoritesOpen.setAttribute(
+    'aria-label',
+    count > 0 ? `Избранное: ${count} ${plural(count, 'адрес', 'адреса', 'адресов')}` : 'Избранное',
+  );
+}
+
+function toggleFavorite(item) {
+  const exists = isFavorite(item.id);
+  if (exists) {
+    state.favorites = state.favorites.filter((fav) => fav.id !== item.id);
+  } else {
+    state.favorites = [normalizeAddress({ ...item, hidden: false }), ...state.favorites];
+  }
+  saveFavorites();
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast(exists ? 'Удалено из избранного' : 'Добавлено в избранное');
+}
+
+function removeFavorite(id) {
+  state.favorites = state.favorites.filter((item) => item.id !== id);
+  saveFavorites();
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast('Удалено из избранного');
+}
+
+function openFavorites() {
+  renderFavorites();
+  openDialog(els.favoritesDialog);
+}
+
+function renderFavorites() {
+  const favorites = state.favorites;
+  els.favoritesList.replaceChildren();
+  els.favoritesList.hidden = favorites.length === 0;
+  els.favoritesEmpty.hidden = favorites.length > 0;
+  if (favorites.length === 0) return;
+
+  const fragment = document.createDocumentFragment();
+  for (const item of favorites) {
+    const node = document.createElement('article');
+    node.className = 'favorite-item';
+
+    const head = document.createElement('div');
+    head.className = 'favorite-item-head';
+
+    const title = document.createElement('h3');
+    title.textContent = item.who;
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button card-tool';
+    remove.textContent = 'Убрать';
+    remove.setAttribute('aria-label', `Убрать из избранного: ${item.who}`);
+    remove.addEventListener('click', () => removeFavorite(item.id));
+    head.append(title, remove);
+
+    const address = document.createElement('p');
+    address.textContent = fullAddress(item);
+
+    const meta = document.createElement('p');
+    meta.className = 'favorite-item-meta';
+    meta.textContent = `${CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other}${
+      item.helpDone ? ' · Помощь оказана' : ''
+    }`;
+
+    const actions = document.createElement('div');
+    actions.className = 'favorite-item-actions';
+
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'button button--outline button--sm';
+    go.textContent = 'Перейти к городу';
+    go.addEventListener('click', () => {
+      closeDialog(els.favoritesDialog);
+      goToFavorite(item);
+    });
+    actions.appendChild(go);
+
+    node.append(head, address, meta, actions);
+    fragment.appendChild(node);
+  }
+  els.favoritesList.appendChild(fragment);
+}
+
+function goToFavorite(item) {
+  selectCity(canonicalCityName(item.city));
+  state.query = '';
+  state.category = 'all';
+  els.addressSearch.value = '';
+  syncCategoryChips();
+  state.newId = item.id;
+  render();
+  const card = [...els.cards.querySelectorAll('.card')].find((node) => node.dataset.id === item.id);
+  if (card) highlightAndScroll(item.id);
+  else scrollToAddresses();
+}
+
+/* ---------- Помощь оказана ---------- */
+
+async function toggleHelpDone(item, button) {
+  if (!isSharedBackend() || button.disabled) return;
+  const next = !item.helpDone;
+  button.disabled = true;
+  try {
+    const done = await callSupabaseRpc('set_address_help_done', {
+      p_address_id: item.id,
+      p_done: next,
+    });
+    if (done !== true) throw new Error('Общая база не подтвердила изменение');
+    item.helpDone = next;
+    if (next) state.doneOpen = true;
+    render();
+    const card = [...els.cards.querySelectorAll('.card')].find(
+      (node) => node.dataset.id === item.id,
+    );
+    if (card) {
+      card.scrollIntoView({
+        behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    }
+    showToast(next ? 'Отмечено: помощь оказана' : 'Адрес снова в списке нуждающихся');
+  } catch (error) {
+    console.error('Не удалось сохранить отметку помощи:', error);
+    button.disabled = false;
+    showToast('Не удалось сохранить отметку. Попробуйте ещё раз.');
+  }
+}
+
+/* ---------- Жалоба на адрес ---------- */
+
+function openReportDialog(item) {
+  state.reportTarget = item;
+  els.reportForm.reset();
+  els.reportAddress.textContent = `${item.city}, ${item.address} — ${item.who}`;
+  els.reportError.textContent = '';
+  els.reportError.hidden = true;
+  els.errReportReason.textContent = '';
+  els.errReportReason.hidden = true;
+  openDialog(els.reportDialog);
+}
+
+async function submitReport(event) {
+  event.preventDefault();
+  if (!state.reportTarget || els.reportSubmit.disabled) return;
+
+  const reason =
+    els.reportForm.querySelector('input[name="reportReason"]:checked')?.value || '';
+  const comment = els.reportComment.value.trim();
+  els.reportError.hidden = true;
+  els.errReportReason.hidden = true;
+
+  if (!reason) {
+    els.errReportReason.textContent = 'Выберите причину.';
+    els.errReportReason.hidden = false;
+    return;
+  }
+
+  const item = state.reportTarget;
+  els.reportSubmit.disabled = true;
+  els.reportSubmit.textContent = 'Отправляем…';
+  try {
+    const result = await callSupabaseRpc('report_address', {
+      p_address_id: item.id,
+      p_device_id: getDeviceId(),
+      p_reason: reason,
+      p_comment: comment,
+    });
+
+    if (!result || result.ok !== true) {
+      els.reportError.textContent =
+        result && result.error === 'not_found'
+          ? 'Адрес уже удалён или скрыт.'
+          : 'Не удалось отправить жалобу. Попробуйте ещё раз.';
+      els.reportError.hidden = false;
+      return;
+    }
+
+    closeDialog(els.reportDialog);
+    state.reportTarget = null;
+
+    if (result.already) {
+      showToast('Вы уже отправляли жалобу на этот адрес');
+      return;
+    }
+    if (result.hidden) {
+      item.hidden = true;
+      render();
+      showToast('Жалоба отправлена. Адрес скрыт до проверки.');
+      return;
+    }
+    showToast('Жалоба отправлена');
+  } catch (error) {
+    console.error('Не удалось отправить жалобу:', error);
+    els.reportError.textContent = 'Не удалось связаться с общей базой. Попробуйте ещё раз.';
+    els.reportError.hidden = false;
+  } finally {
+    els.reportSubmit.disabled = false;
+    els.reportSubmit.textContent = 'Отправить жалобу';
+  }
+}
+
+/* ---------- Печать ---------- */
+
+function buildPrintView() {
+  const container = els.printView;
+  container.replaceChildren();
+  const group = currentGroup();
+  if (!group) return;
+
+  const q = state.query.trim().toLocaleLowerCase('ru-RU');
+  const neededOnly = state.category === 'needed';
+  const items = group.items.filter((item) => {
+    if (item.isDemo && state.hiddenDemos.has(item.id)) return false;
+    if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
+    if (state.category !== 'all' && item.category !== state.category) return false;
+    return matchesAddressSearch(item, q);
+  });
+
+  const head = document.createElement('header');
+  head.className = 'print-head';
+
+  const brand = document.createElement('p');
+  brand.className = 'print-brand';
+  brand.textContent = 'Садака — помощь рядом';
+
+  const city = document.createElement('h1');
+  city.textContent = group.name;
+
+  const meta = document.createElement('p');
+  meta.className = 'print-meta';
+  const date = new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date());
+  meta.textContent = `${date} · ${countLabel(items.length)}`;
+
+  head.append(brand, city, meta);
+  container.appendChild(head);
+
+  for (const item of items) {
+    const card = document.createElement('article');
+    card.className = 'print-card';
+
+    const title = document.createElement('h2');
+    title.textContent = item.who;
+
+    const category = document.createElement('p');
+    category.className = 'print-category';
+    category.textContent = `${
+      CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other
+    }${item.helpDone ? ' · Помощь оказана' : ''}`;
+
+    const address = document.createElement('p');
+    address.className = 'print-address';
+    address.textContent = fullAddress(item);
+
+    const description = document.createElement('p');
+    description.textContent = item.description;
+
+    card.append(title, category, address, description);
+
+    if (item.contact) {
+      const contact = document.createElement('p');
+      contact.className = 'print-contact';
+      contact.textContent = `Контакт: ${item.contact}`;
+      card.appendChild(contact);
+    }
+
+    container.appendChild(card);
+  }
+}
+
+function handlePrint() {
+  buildPrintView();
+  window.print();
 }
 
 function routeProviders(item) {
@@ -1110,7 +1559,14 @@ function openRouteDialog(item) {
 /* ---------- Диалоги ---------- */
 
 function allDialogs() {
-  return [els.cityDialog, els.routeDialog, els.themeDialog, els.addDialog];
+  return [
+    els.cityDialog,
+    els.routeDialog,
+    els.themeDialog,
+    els.favoritesDialog,
+    els.reportDialog,
+    els.addDialog,
+  ];
 }
 
 function openDialog(dialog) {
@@ -1596,6 +2052,14 @@ function bindEvents() {
 
   els.themeOpen.addEventListener('click', () => openDialog(els.themeDialog));
   els.addOpen.addEventListener('click', () => openAddDialog());
+  els.favoritesOpen.addEventListener('click', () => openFavorites());
+  els.printOpen.addEventListener('click', () => handlePrint());
+  els.reportForm.addEventListener('submit', submitReport);
+  els.reportForm.addEventListener('change', () => {
+    els.errReportReason.textContent = '';
+    els.errReportReason.hidden = true;
+  });
+  window.addEventListener('afterprint', () => els.printView.replaceChildren());
 
   document.querySelectorAll('[data-footer-add]').forEach((button) => {
     button.addEventListener('click', () => openAddDialog());
@@ -1645,7 +2109,7 @@ function bindEvents() {
     const chip = event.target instanceof Element ? event.target.closest('.chip') : null;
     if (!chip) return;
     const category = chip.dataset.category || 'all';
-    if (category !== 'all' && !CATEGORY_LABELS[category]) return;
+    if (category !== 'all' && category !== 'needed' && !CATEGORY_LABELS[category]) return;
     if (state.category === category) return;
     state.category = category;
     syncCategoryChips();
@@ -1692,6 +2156,8 @@ function cacheElements() {
     'theme-open',
     'theme-open-icon',
     'add-open',
+    'favorites-open',
+    'favorites-count',
     'addresses',
     'stat-total',
     'stat-cities',
@@ -1723,6 +2189,18 @@ function cacheElements() {
     'cities-sheet-list',
     'cities-sheet-empty',
     'city-sheet-add',
+    'favorites-dialog',
+    'favorites-list',
+    'favorites-empty',
+    'report-dialog',
+    'report-form',
+    'report-address',
+    'report-comment',
+    'report-error',
+    'report-submit',
+    'err-report-reason',
+    'print-open',
+    'print-view',
     'route-dialog',
     'route-address',
     'route-list',
@@ -1758,6 +2236,7 @@ function cacheElements() {
 function init() {
   cacheElements();
   state.hiddenDemos = readHiddenDemos();
+  state.favorites = readFavorites();
   initTheme();
   bindEvents();
   loadAddresses();

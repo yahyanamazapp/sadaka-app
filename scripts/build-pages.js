@@ -6,23 +6,34 @@
  * но обращается к API /api/addresses; статическая версия читает JSON-файлы
  * из data/, а новые адреса сохраняет в общей базе Supabase, если при сборке
  * заданы SUPABASE_URL и SUPABASE_ANON_KEY, иначе — на устройстве посетителя.
+ * Демо-адресов на GitHub Pages нет: показываются только реальные адреса.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const { SETTLEMENTS } = require('../server/settlements');
-const { DEMO_ADDRESSES } = require('../server/demo-data');
 
 const root = path.join(__dirname, '..');
 const publicDir = path.join(root, 'public');
 const outDir = path.join(root, '_site');
 
-const PUBLIC_FILES = ['index.html', 'styles.css', 'app.js', 'theme-init.js', 'favicon.svg'];
+const PUBLIC_FILES = [
+  'index.html',
+  'admin.html',
+  'styles.css',
+  'app.js',
+  'admin.js',
+  'theme-init.js',
+  'favicon.svg',
+  'mark.svg',
+  'app-icon.svg',
+];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
 const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 const useSupabase = Boolean(supabaseUrl && supabaseAnonKey);
+const withAppIcons = process.env.SADAKA_APP_ICONS === '1';
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(outDir, 'data'), { recursive: true });
@@ -31,17 +42,37 @@ for (const file of PUBLIC_FILES) {
   fs.copyFileSync(path.join(publicDir, file), path.join(outDir, file));
 }
 
+fs.writeFileSync(path.join(outDir, 'data', 'addresses.json'), '[]\n', 'utf8');
 fs.writeFileSync(
   path.join(outDir, 'data', 'settlements.json'),
   `${JSON.stringify(SETTLEMENTS, null, 2)}\n`,
   'utf8',
 );
+fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
+
 fs.writeFileSync(
-  path.join(outDir, 'data', 'addresses.json'),
-  `${JSON.stringify(DEMO_ADDRESSES, null, 2)}\n`,
+  path.join(outDir, 'manifest.webmanifest'),
+  `${JSON.stringify(
+    {
+      name: 'Садака — помощь рядом',
+      short_name: 'Садака',
+      description: 'Адреса людей, которым нужна помощь, по городам и сёлам Ингушетии.',
+      lang: 'ru',
+      start_url: './',
+      scope: './',
+      display: 'standalone',
+      background_color: '#f7f6f3',
+      theme_color: '#f7f6f3',
+      icons: [
+        { src: 'app-icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: 'app-icon-512.png', sizes: '512x512', type: 'image/png' },
+      ],
+    },
+    null,
+    2,
+  )}\n`,
   'utf8',
 );
-fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
 
 if (useSupabase) {
   const config = { type: 'supabase', url: supabaseUrl, anonKey: supabaseAnonKey };
@@ -62,33 +93,57 @@ function versioned(file) {
   return `${file}?v=${hash}`;
 }
 
-const indexPath = path.join(outDir, 'index.html');
-let html = fs.readFileSync(indexPath, 'utf8');
-for (const [from, file] of [
-  ['href="favicon.svg"', 'favicon.svg'],
-  ['href="styles.css"', 'styles.css'],
-  ['src="theme-init.js"', 'theme-init.js'],
-  ['src="app.js"', 'app.js'],
-]) {
-  if (!html.includes(from)) throw new Error(`В index.html не найдена ссылка на ${file}`);
-  html = html.replace(from, from.replace(file, versioned(file)));
+function versionAssets(html) {
+  let result = html;
+  for (const [from, file] of [
+    ['href="favicon.svg"', 'favicon.svg'],
+    ['href="styles.css"', 'styles.css'],
+    ['src="theme-init.js"', 'theme-init.js'],
+    ['src="app.js"', 'app.js'],
+    ['src="admin.js"', 'admin.js'],
+  ]) {
+    if (!result.includes(from)) continue;
+    result = result.replace(from, from.replace(file, versioned(file)));
+  }
+  return result;
 }
 
-if (useSupabase) {
-  const anchor = `<script type="module" src="${versioned('app.js')}"></script>`;
-  if (!html.includes(anchor)) throw new Error('В index.html не найден тег подключения app.js');
-  html = html.replace(
+function injectBackendConfig(html, moduleFile) {
+  if (!useSupabase) return html;
+  const anchor = `<script type="module" src="${versioned(moduleFile)}"></script>`;
+  if (!html.includes(anchor)) throw new Error(`Не найден тег подключения ${moduleFile}`);
+  return html.replace(
     anchor,
     `<script src="${versioned('backend-config.js')}"></script>\n  ${anchor}`,
   );
 }
 
-fs.writeFileSync(indexPath, html, 'utf8');
+let indexHtml = versionAssets(fs.readFileSync(path.join(outDir, 'index.html'), 'utf8'));
+let adminHtml = versionAssets(fs.readFileSync(path.join(outDir, 'admin.html'), 'utf8'));
+
+if (!indexHtml.includes(`src="${versioned('app.js')}"`)) {
+  throw new Error('В index.html не найден тег подключения app.js');
+}
+if (!adminHtml.includes(`src="${versioned('admin.js')}"`)) {
+  throw new Error('В admin.html не найден тег подключения admin.js');
+}
+
+if (withAppIcons) {
+  indexHtml = indexHtml.replace(
+    '</head>',
+    '  <link rel="apple-touch-icon" href="app-icon-180.png">\n  <link rel="manifest" href="manifest.webmanifest">\n</head>',
+  );
+}
+
+indexHtml = injectBackendConfig(indexHtml, 'app.js');
+adminHtml = injectBackendConfig(adminHtml, 'admin.js');
+
+fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
+fs.writeFileSync(path.join(outDir, 'admin.html'), adminHtml, 'utf8');
 
 console.log(`[sadaka-pages] Готово: ${outDir}`);
-console.log(
-  `[sadaka-pages] Населённых пунктов: ${SETTLEMENTS.length}, демо-адресов: ${DEMO_ADDRESSES.length}`,
-);
+console.log(`[sadaka-pages] Населённых пунктов: ${SETTLEMENTS.length}, демо-адреса отключены`);
 console.log(
   `[sadaka-pages] Общая база: ${useSupabase ? 'Supabase (общие адреса для всех посетителей)' : 'не подключена (адреса сохраняются на устройстве)'}`,
 );
+console.log(`[sadaka-pages] Иконки приложения: ${withAppIcons ? 'подключены' : 'не подключены'}`);

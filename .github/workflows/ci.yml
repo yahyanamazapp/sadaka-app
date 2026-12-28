@@ -33,6 +33,7 @@ jobs:
           node --check scripts/build-pages.js
           node --check tests/static-server.js
           node --check public/app.js
+          node --check public/admin.js
           node --check public/theme-init.js
 
       - name: API tests

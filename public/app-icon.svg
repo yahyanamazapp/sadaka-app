@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Садака — помощь рядом">
+  <rect width="64" height="64" fill="#f7f6f3"/>
+  <path d="M32 53.6C28.8 49.6 14.6 37.4 14.6 24.4A17.4 17.4 0 0 1 49.4 24.4C49.4 37.4 35.2 49.6 32 53.6Z" fill="none" stroke="#111110" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 33.2C30.4 31.7 22.34 26.4 22.34 21.1C22.34 18.5 24.4 16.4 27.2 16.4C29.7 16.4 31.3 17.9 32 19.75C32.7 17.9 34.3 16.4 36.8 16.4C39.6 16.4 41.66 18.5 41.66 21.1C41.66 26.4 33.6 31.7 32 33.2Z" fill="#111110"/>
+</svg>

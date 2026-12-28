@@ -16,9 +16,9 @@
   <a class="skip-link" href="#main">К содержанию</a>
 
   <svg class="icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="i-mark" viewBox="0 0 28 28">
-      <path d="M14 25.5s8.6-7 8.6-13.4A8.6 8.6 0 0 0 5.4 12.1C5.4 18.5 14 25.5 14 25.5Z"/>
-      <path d="M14 15.4c-1.2-1-3.1-2.1-3.1-3.7a1.7 1.7 0 0 1 3.1-.9 1.7 1.7 0 0 1 3.1.9c0 1.6-1.9 2.7-3.1 3.7Z"/>
+    <symbol id="i-mark" viewBox="0 0 64 64">
+      <path d="M32 55.6C28.8 51.6 14.6 39.4 14.6 26.4A17.4 17.4 0 0 1 49.4 26.4C49.4 39.4 35.2 51.6 32 55.6Z"/>
+      <path d="M32 35.2C30.4 33.7 22.34 28.4 22.34 23.1C22.34 20.5 24.4 18.4 27.2 18.4C29.7 18.4 31.3 19.9 32 21.75C32.7 19.9 34.3 18.4 36.8 18.4C39.6 18.4 41.66 20.5 41.66 23.1C41.66 28.4 33.6 33.7 32 35.2Z" fill="currentColor" stroke="none"/>
     </symbol>
     <symbol id="i-search" viewBox="0 0 24 24">
       <circle cx="11" cy="11" r="6.5"/>
@@ -118,12 +118,28 @@
       <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>
       <circle cx="18" cy="12" r="1" fill="currentColor" stroke="none"/>
     </symbol>
+    <symbol id="i-share" viewBox="0 0 24 24">
+      <path d="M21 3L3 10.5l7 2.7 2.7 7L21 3Z"/>
+      <path d="M10 13.2L21 3"/>
+    </symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24">
+      <path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.2L5.5 21V4.5a1 1 0 0 1 1-1Z"/>
+    </symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24">
+      <path d="M5.5 21V4"/>
+      <path d="M5.5 4.5h11.8l-2.2 3.7 2.2 3.8H5.5"/>
+    </symbol>
+    <symbol id="i-print" viewBox="0 0 24 24">
+      <path d="M7 9V3.5h10V9"/>
+      <rect x="3.5" y="9" width="17" height="8" rx="1.5"/>
+      <path d="M7 14h10v6.5H7V14Z"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top" id="brand-link" aria-label="Садака — в начало страницы">
-        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
           <use href="#i-mark"></use>
         </svg>
         <span class="brand-text">
@@ -132,6 +148,10 @@
         </span>
       </a>
       <div class="header-actions">
+        <button class="icon-button" id="favorites-open" type="button" aria-label="Избранное" title="Избранное" aria-haspopup="dialog">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
+          <span class="favorites-count" id="favorites-count" hidden></span>
+        </button>
         <button class="icon-button" id="theme-open" type="button" aria-label="Тема оформления" title="Тема оформления" aria-haspopup="dialog">
           <svg class="icon" aria-hidden="true" focusable="false"><use id="theme-open-icon" href="#i-monitor"></use></svg>
         </button>
@@ -198,15 +218,22 @@
         </header>
 
         <div class="toolbar">
-          <label class="search-field" for="address-search">
-            <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
-            <input class="input search-input" id="address-search" type="search" placeholder="Поиск по адресам и описанию" autocomplete="off" enterkeyhint="search" aria-label="Поиск по адресам и описанию">
-            <button class="search-clear" id="address-search-clear" type="button" aria-label="Очистить поиск" hidden>
-              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+          <div class="toolbar-row">
+            <label class="search-field" for="address-search">
+              <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+              <input class="input search-input" id="address-search" type="search" placeholder="Поиск по адресам и описанию" autocomplete="off" enterkeyhint="search" aria-label="Поиск по адресам и описанию">
+              <button class="search-clear" id="address-search-clear" type="button" aria-label="Очистить поиск" hidden>
+                <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+              </button>
+            </label>
+            <button class="button button--outline print-button" id="print-open" type="button">
+              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-print"></use></svg>
+              <span>Печать</span>
             </button>
-          </label>
+          </div>
           <div class="filters" id="category-filters" role="group" aria-label="Тип помощи">
             <button class="chip" type="button" data-category="all" aria-pressed="true">Все</button>
+            <button class="chip" type="button" data-category="needed" aria-pressed="false">Нужна помощь</button>
             <button class="chip" type="button" data-category="food" aria-pressed="false">Продукты</button>
             <button class="chip" type="button" data-category="clothing" aria-pressed="false">Одежда</button>
             <button class="chip" type="button" data-category="medicine" aria-pressed="false">Лекарства</button>
@@ -242,7 +269,7 @@
       <div class="footer-top">
         <div class="footer-about">
           <a class="brand brand--footer" href="#top" aria-label="Садака — в начало страницы">
-            <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+            <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
               <use href="#i-mark"></use>
             </svg>
             <span class="brand-text">
@@ -267,6 +294,8 @@
       </div>
     </div>
   </footer>
+
+  <section class="print-view" id="print-view" aria-hidden="true"></section>
 
   <!-- Выбор города -->
   <dialog class="sheet" id="city-dialog" aria-labelledby="city-dialog-title">
@@ -362,6 +391,67 @@
         </label>
       </div>
     </div>
+  </dialog>
+
+  <!-- Избранное -->
+  <dialog class="sheet" id="favorites-dialog" aria-labelledby="favorites-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">На этом устройстве</p>
+        <h2 class="sheet-title" id="favorites-dialog-title">Избранное</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="favorites-list" id="favorites-list"></div>
+      <div class="empty favorites-empty" id="favorites-empty" hidden>
+        <svg class="icon empty-icon" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
+        <h3>Пока нет избранных адресов</h3>
+        <p>Нажмите «В избранное» на карточке — адрес сохранится на этом устройстве.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Жалоба на адрес -->
+  <dialog class="sheet sheet--compact" id="report-dialog" aria-labelledby="report-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Проверка адреса</p>
+        <h2 class="sheet-title" id="report-dialog-title">Пожаловаться на адрес</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <form class="add-form" id="report-form" novalidate>
+      <div class="sheet-body">
+        <p class="route-address" id="report-address"></p>
+        <fieldset class="form-field">
+          <legend class="label">Что не так с адресом? <span class="req" aria-hidden="true">*</span></legend>
+          <div class="category-options">
+            <label class="choice"><input type="radio" name="reportReason" value="not_exists"><span>Адрес не существует</span></label>
+            <label class="choice"><input type="radio" name="reportReason" value="already_done"><span>Помощь уже оказана</span></label>
+            <label class="choice"><input type="radio" name="reportReason" value="spam"><span>Спам или ошибка</span></label>
+            <label class="choice"><input type="radio" name="reportReason" value="other"><span>Другое</span></label>
+          </div>
+          <p class="field-error" id="err-report-reason" hidden></p>
+        </fieldset>
+        <div class="form-field">
+          <label class="label" for="report-comment">Комментарий <span class="optional">необязательно</span></label>
+          <textarea class="input textarea" id="report-comment" name="comment" rows="3" maxlength="400" placeholder="Коротко опишите, что не так"></textarea>
+        </div>
+        <p class="form-error" id="report-error" role="alert" hidden></p>
+        <p class="hint">Жалобы сохраняются в общей базе. После трёх жалоб с разных устройств адрес скрывается с сайта до проверки.</p>
+      </div>
+      <div class="sheet-foot">
+        <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>
+        <button class="button button--primary" id="report-submit" type="submit">Отправить жалобу</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Добавление адреса -->
@@ -488,6 +578,7 @@
           <span data-slot="category"></span>
         </span>
         <span class="badge-demo" data-slot="demo-badge">Пример</span>
+        <span class="badge-done" data-slot="done-badge" hidden>Помощь оказана</span>
         <button class="text-button card-hide" type="button" data-action="hide" data-slot="hide" title="Скрыть пример на этом устройстве">
           <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-eye-off"></use></svg>
           <span>Скрыть</span>
@@ -516,6 +607,24 @@
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg>
           <span>Позвонить</span>
         </a>
+      </div>
+      <div class="card-tools">
+        <button class="text-button card-tool" type="button" data-action="share">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
+          <span>Поделиться</span>
+        </button>
+        <button class="text-button card-tool" type="button" data-action="favorite" data-slot="favorite" aria-pressed="false">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
+          <span data-slot="favorite-label">В избранное</span>
+        </button>
+        <button class="text-button card-tool" type="button" data-action="done" data-slot="done" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+          <span data-slot="done-label">Помощь оказана</span>
+        </button>
+        <button class="text-button card-tool" type="button" data-action="report" data-slot="report" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-flag"></use></svg>
+          <span>Пожаловаться</span>
+        </button>
       </div>
     </article>
   </template>

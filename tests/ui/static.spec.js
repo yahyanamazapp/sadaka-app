@@ -4,8 +4,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
-test.describe('Садака — версия для GitHub Pages', () => {
-  test('загружается без сервера, показывает справочник и сохраняет адрес на устройстве', async ({ page }, testInfo) => {
+test.describe('Садака — версия для GitHub Pages без общей базы', () => {
+  test('без демо-адресов: пустой старт, добавление, избранное, «Поделиться» и печать', async ({ page, context }, testInfo) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => {
+      try {
+        Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      } catch {
+        // ignore
+      }
+      window.__printCalls = 0;
+      window.print = () => {
+        window.__printCalls += 1;
+      };
+    });
+
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
@@ -15,11 +28,14 @@ test.describe('Садака — версия для GitHub Pages', () => {
     await page.goto('/sadaka-app/?static=1');
     await expect(page).toHaveTitle(/Садака/);
     await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
-    await expect(page.locator('#cards .card.card--demo')).toHaveCount(3);
-    await expect(page.locator('#storage-note-text')).toContainText('GitHub Pages');
-    await expect(page.locator('#stat-total')).toHaveText('9');
+    await expect(page.locator('#stat-total')).toHaveText('0');
     await expect(page.locator('#stat-cities')).toHaveText('122');
+    await expect(page.locator('#storage-note-text')).toContainText('GitHub Pages');
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
+    await expect(page.locator('#cards .card')).toHaveCount(0);
+    await expect(page.locator('#demos-hide-all')).toBeHidden();
+    await expect(page.locator('#demos-show-hidden')).toBeHidden();
 
     // Справочник всех городов и сёл Ингушетии доступен в статической версии
     await page.locator('#city-select-mobile').click();
@@ -31,15 +47,13 @@ test.describe('Садака — версия для GitHub Pages', () => {
     await cityDialog.locator('.city-row').click();
     await expect(cityDialog).toBeHidden();
     await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
-    await expect(page.locator('#cards .card')).toHaveCount(1);
-    await expect(page.locator('#cards .card')).toContainText('ул. Центральная, 8');
+    await expect(page.locator('#empty-state')).toBeVisible();
 
     // Новый адрес в селе из справочника сохраняется в localStorage
-    await page.locator('#add-open').click();
+    await page.locator('#empty-action').click();
     const dialog = page.locator('#add-dialog');
     await expect(dialog).toBeVisible();
-    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
-    await dialog.locator('#add-city-new').fill('али-юрт');
+    await expect(dialog.locator('#add-city-select')).toHaveValue('Экажево');
     await dialog.locator('#add-address').fill('ул. Школьная, 3');
     await dialog.locator('#add-who').fill('Семья с детьми');
     await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
@@ -49,23 +63,98 @@ test.describe('Садака — версия для GitHub Pages', () => {
     await dialog.locator('#add-submit').click();
 
     await expect(dialog).toBeHidden();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Али-Юрт');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
+    await expect(page.locator('#stat-total')).toHaveText('1');
     await expect(page.locator('#cards .card')).toHaveCount(1);
     await expect(page.locator('#cards .card')).toContainText('ул. Школьная, 3');
     await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+    const card = page.locator('#cards .card').first();
+    await expect(card.locator('[data-slot="demo-badge"]')).toBeHidden();
+    await expect(card.locator('[data-slot="hide"]')).toBeHidden();
+    // Без общей базы отметка «Помощь оказана» и жалоба недоступны
+    await expect(card.locator('[data-slot="done"]')).toBeHidden();
+    await expect(card.locator('[data-slot="report"]')).toBeHidden();
+
+    // «Поделиться» без Web Share API копирует текст в буфер
+    await card.getByRole('button', { name: 'Поделиться' }).click();
+    await expect(page.locator('#toast')).toHaveText('Текст скопирован — можно отправить в мессенджере');
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toContain('Семья с детьми');
+    expect(clipboard).toContain('Экажево, ул. Школьная, 3');
+    expect(clipboard).toContain('Продукты: Нужны продукты для семьи на неделю.');
+    expect(clipboard).toContain('http://127.0.0.1:4174/sadaka-app/');
+
+    // Избранное: добавление и сохранение после перезагрузки
+    await card.getByRole('button', { name: 'В избранное' }).click();
+    await expect(page.locator('#toast')).toHaveText('Добавлено в избранное');
+    await expect(page.locator('#favorites-count')).toBeVisible();
+    await expect(page.locator('#favorites-count')).toHaveText('1');
+    await expect(card.getByRole('button', { name: 'В избранном' })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.reload();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#favorites-count')).toHaveText('1');
+    await expect(
+      page.locator('#cards .card').getByRole('button', { name: 'В избранном' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Переход к городу из избранного
+    await page.locator('#city-select-mobile').click();
+    await cityDialog.locator('#city-search-sheet').fill('карабулак');
+    await cityDialog.locator('.city-row').click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Карабулак');
+    await page.locator('#favorites-open').click();
+    const favoritesDialog = page.locator('#favorites-dialog');
+    await expect(favoritesDialog).toBeVisible();
+    await expect(favoritesDialog.locator('.favorite-item')).toHaveCount(1);
+    await expect(favoritesDialog.locator('.favorite-item')).toContainText('ул. Школьная, 3');
+    await favoritesDialog.getByRole('button', { name: 'Перейти к городу' }).click();
+    await expect(favoritesDialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+
+    // Удаление из избранного и пустое состояние
+    await page.locator('#favorites-open').click();
+    await expect(favoritesDialog).toBeVisible();
+    await favoritesDialog.getByRole('button', { name: /Убрать из избранного/ }).click();
+    await expect(favoritesDialog.locator('#favorites-empty')).toBeVisible();
+    await expect(favoritesDialog.locator('#favorites-empty')).toContainText('Пока нет избранных адресов');
+    await page.keyboard.press('Escape');
+    await expect(favoritesDialog).toBeHidden();
+    await expect(page.locator('#favorites-count')).toBeHidden();
+
+    // Печать: системный диалог и аккуратная версия для бумаги
+    await page.locator('#print-open').click();
+    expect(await page.evaluate(() => window.__printCalls)).toBe(1);
+    const printView = page.locator('#print-view');
+    await expect(printView).toContainText('Садака — помощь рядом');
+    await expect(printView).toContainText('Экажево');
+    await expect(printView).toContainText('1 адрес');
+    await expect(printView).toContainText('Семья с детьми');
+    await expect(printView).toContainText('ул. Школьная, 3');
+    await expect(printView).toContainText('Продукты');
+    await expect(printView).toContainText('Нужны продукты для семьи на неделю.');
+    await expect(printView).toContainText('Контакт: +7 (900) 000-00-07');
+
+    await page.emulateMedia({ media: 'print' });
+    await expect(printView).toBeVisible();
+    await expect(page.locator('.site-header')).toBeHidden();
+    await expect(page.locator('#print-open')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
 
     // После перезагрузки адрес остаётся на устройстве
     await page.reload();
-    await expect(page.locator('#mobile-city-name')).toHaveText('Али-Юрт');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
     await expect(page.locator('#cards .card')).toHaveCount(1);
     await expect(page.locator('#cards .card')).toContainText('ул. Школьная, 3');
 
     // В общем списке городов и сёл адрес учтён
     await page.locator('#city-select-mobile').click();
     await expect(cityDialog).toBeVisible();
-    const aliRow = cityDialog.locator('.city-row', { hasText: 'Али-Юрт' });
-    await expect(aliRow).toHaveCount(1);
-    await expect(aliRow).toContainText('1 адрес');
+    const ekazhevoRow = cityDialog.locator('.city-row', { hasText: 'Экажево' });
+    await expect(ekazhevoRow).toHaveCount(1);
+    await expect(ekazhevoRow).toContainText('1 адрес');
     await page.keyboard.press('Escape');
     await expect(cityDialog).toBeHidden();
 

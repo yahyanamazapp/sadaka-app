@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#f7f6f3"/>
-  <g fill="none" stroke="#111110" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M32 54s17-13.8 17-26.4A17 17 0 0 0 15 27.6C15 40.2 32 54 32 54Z"/>
-    <path d="M32 35.6c-2.5-2-6.2-4.2-6.2-7.4a3.4 3.4 0 0 1 6.2-1.8 3.4 3.4 0 0 1 6.2 1.8c0 3.2-3.7 5.4-6.2 7.4Z"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Садака — помощь рядом">
+  <rect width="64" height="64" rx="15" fill="#f7f6f3"/>
+  <path d="M32 55.6C28.8 51.6 14.6 39.4 14.6 26.4A17.4 17.4 0 0 1 49.4 26.4C49.4 39.4 35.2 51.6 32 55.6Z" fill="none" stroke="#111110" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 35.2C30.4 33.7 22.34 28.4 22.34 23.1C22.34 20.5 24.4 18.4 27.2 18.4C29.7 18.4 31.3 19.9 32 21.75C32.7 19.9 34.3 18.4 36.8 18.4C39.6 18.4 41.66 20.5 41.66 23.1C41.66 28.4 33.6 33.7 32 35.2Z" fill="#111110"/>
 </svg>
