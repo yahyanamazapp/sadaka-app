@@ -53,7 +53,7 @@ module.exports = defineConfig({
     },
     {
       name: 'static',
-      testMatch: /static\.spec\.js/,
+      testMatch: /static.*\.spec\.js/,
       use: {
         browserName: 'chromium',
         baseURL: 'http://127.0.0.1:4174/',

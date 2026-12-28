@@ -28,6 +28,11 @@ jobs:
           node-version: 22
 
       - name: Build static site
+        env:
+          # Публичный (publishable) ключ Supabase: он предназначен для браузера
+          # и защищён правилами RLS (только чтение и добавление адресов).
+          SUPABASE_URL: https://pjypbhxdlecezkahpaem.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_MmFTtZEvBBa9BPpPTwGl2A_LhM82qdq
         run: node scripts/build-pages.js
 
       - name: Configure Pages

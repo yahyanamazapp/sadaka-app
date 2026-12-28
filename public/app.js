@@ -28,12 +28,32 @@ const THEME_COLORS = Object.freeze({
 });
 
 // На GitHub Pages сайт работает без Node-сервера: данные читаются из
-// статических JSON-файлов, а новые адреса сохраняются на устройстве.
+// статических JSON-файлов, а новые адреса сохраняются в общей базе Supabase,
+// если при сборке передан адрес и публичный ключ проекта. Без них — на устройстве.
 const STATIC_MODE =
   window.location.hostname.endsWith('.github.io') ||
   new URLSearchParams(window.location.search).has('static');
 
 const LOCAL_ADDRESSES_KEY = 'sadaka.localAddresses.v1';
+
+const BACKEND = (() => {
+  const config = window.SADAKA_BACKEND;
+  if (
+    config &&
+    config.type === 'supabase' &&
+    typeof config.url === 'string' &&
+    typeof config.anonKey === 'string' &&
+    config.url.trim() &&
+    config.anonKey.trim()
+  ) {
+    return {
+      type: 'supabase',
+      url: config.url.trim().replace(/\/+$/, ''),
+      anonKey: config.anonKey.trim(),
+    };
+  }
+  return { type: 'local' };
+})();
 
 const FIELD_INPUTS = Object.freeze({
   city: ['add-city-select', 'add-city-new'],
@@ -59,6 +79,7 @@ const state = {
   addresses: null,
   settlements: [],
   storage: null,
+  staticBackend: STATIC_MODE && BACKEND.type === 'supabase' ? 'supabase' : 'local',
   city: null,
   query: '',
   category: 'all',
@@ -347,7 +368,41 @@ function pickCity(groups) {
   state.city = firstCity.name;
 }
 
+async function fetchSupabaseAddresses() {
+  const response = await fetch(
+    `${BACKEND.url}/rest/v1/addresses?select=*&order=created_at.desc`,
+    {
+      headers: {
+        apikey: BACKEND.anonKey,
+        Authorization: `Bearer ${BACKEND.anonKey}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error('Неожиданный ответ общей базы');
+  return rows.map(mapSupabaseAddress).filter(Boolean);
+}
+
+function mapSupabaseAddress(row) {
+  if (!row || typeof row !== 'object') return null;
+  return normalizeAddress({
+    id: row.id,
+    city: row.city,
+    address: row.address,
+    who: row.who,
+    category: row.category,
+    description: row.description,
+    contact: row.contact,
+    isDemo: Boolean(row.is_demo),
+    createdAt: row.created_at,
+  });
+}
+
 async function loadStaticData() {
+  const wantSupabase = state.staticBackend === 'supabase';
   try {
     const [addressesResponse, settlementsResponse] = await Promise.all([
       fetch('data/addresses.json', { cache: 'no-store' }),
@@ -356,19 +411,42 @@ async function loadStaticData() {
     if (!addressesResponse.ok || !settlementsResponse.ok) {
       throw new Error(`HTTP ${addressesResponse.status}/${settlementsResponse.status}`);
     }
-    const [sharedRaw, settlementsRaw] = await Promise.all([
+    const [demoRaw, settlementsRaw] = await Promise.all([
       addressesResponse.json(),
       settlementsResponse.json(),
     ]);
-    if (!Array.isArray(sharedRaw) || !Array.isArray(settlementsRaw)) {
+    if (!Array.isArray(demoRaw) || !Array.isArray(settlementsRaw)) {
       throw new Error('Неожиданный формат данных');
     }
-    const shared = sharedRaw.map(normalizeAddress).filter(Boolean);
-    const sharedIds = new Set(shared.map((item) => item.id));
-    const local = readLocalAddresses().filter((item) => !sharedIds.has(item.id));
-    state.addresses = [...local, ...shared];
+    const demos = demoRaw.map(normalizeAddress).filter(Boolean);
+
+    let shared = [];
+    let backend = 'local';
+    if (wantSupabase) {
+      try {
+        shared = await fetchSupabaseAddresses();
+        backend = 'supabase';
+      } catch (error) {
+        console.error(
+          'Не удалось подключиться к общей базе, сохраняем новые адреса на устройстве:',
+          error,
+        );
+      }
+    }
+    state.staticBackend = backend;
+
+    if (backend === 'supabase') {
+      const sharedIds = new Set(shared.map((item) => item.id));
+      const sharedAndDemos = [...shared, ...demos.filter((item) => !sharedIds.has(item.id))];
+      state.addresses = sharedAndDemos;
+      state.storage = { mode: 'supabase', persistent: true };
+    } else {
+      const sharedIds = new Set(demos.map((item) => item.id));
+      const local = readLocalAddresses().filter((item) => !sharedIds.has(item.id));
+      state.addresses = [...local, ...demos];
+      state.storage = { mode: 'static', persistent: false };
+    }
     state.settlements = normalizeSettlements(settlementsRaw);
-    state.storage = { mode: 'static', persistent: false };
     state.loadError = false;
   } catch (error) {
     console.error('Не удалось загрузить данные GitHub Pages:', error);
@@ -1328,7 +1406,11 @@ function finishAddSuccess(address, toastMessage) {
   showToast(toastMessage);
 }
 
-function submitStaticAddress(data) {
+async function submitStaticAddress(data) {
+  if (state.staticBackend === 'supabase') {
+    await submitSupabaseAddress(data);
+    return;
+  }
   setSubmitting(true);
   try {
     const address = {
@@ -1355,6 +1437,61 @@ function submitStaticAddress(data) {
   }
 }
 
+async function submitSupabaseAddress(data) {
+  setSubmitting(true);
+  try {
+    const response = await fetch(`${BACKEND.url}/rest/v1/addresses`, {
+      method: 'POST',
+      headers: {
+        apikey: BACKEND.anonKey,
+        Authorization: `Bearer ${BACKEND.anonKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify({
+        city: canonicalCityName(data.city),
+        address: data.address,
+        who: data.who,
+        category: data.category,
+        description: data.description,
+        contact: data.contact,
+      }),
+    });
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      console.error('Не удалось опубликовать адрес в общей базе:', response.status, payload);
+      showFormError(
+        'Не удалось опубликовать адрес в общей базе. Попробуйте ещё раз чуть позже.',
+      );
+      return;
+    }
+
+    const row = Array.isArray(payload) ? payload[0] : payload;
+    const address = mapSupabaseAddress(row);
+    if (!address) {
+      showFormError('Общая база вернула неожиданный ответ. Попробуйте ещё раз.');
+      return;
+    }
+
+    finishAddSuccess(address, 'Адрес опубликован');
+  } catch (error) {
+    console.error('Не удалось связаться с общей базой:', error);
+    showFormError(
+      'Не удалось связаться с общей базой. Проверьте подключение и попробуйте ещё раз.',
+    );
+  } finally {
+    setSubmitting(false);
+  }
+}
+
 async function submitAddForm(event) {
   event.preventDefault();
   if (state.submitting) return;
@@ -1372,7 +1509,7 @@ async function submitAddForm(event) {
   }
 
   if (STATIC_MODE) {
-    submitStaticAddress(data);
+    await submitStaticAddress(data);
     return;
   }
 

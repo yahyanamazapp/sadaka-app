@@ -19,9 +19,13 @@
 
 Публичный репозиторий: [yahyanamazapp/sadaka-app](https://github.com/yahyanamazapp/sadaka-app). Сайт публикуется по адресу [yahyanamazapp.github.io/sadaka-app](https://yahyanamazapp.github.io/sadaka-app/) workflow `.github/workflows/pages.yml`.
 
-Сборка для GitHub Pages запускается командой `npm run build:pages`: она складывает в `_site/` статические файлы из `public/`, справочник населённых пунктов и демо-адреса. На GitHub Pages нет Node-сервера, поэтому в этой версии новые адреса сохраняются в браузере посетителя (localStorage) — об этом честно сказано в подвале сайта. Полная общая база для всех посетителей работает в серверной версии (Docker / FreeMilk / PostgreSQL).
+Сборка для GitHub Pages запускается командой `npm run build:pages`: она складывает в `_site/` статические файлы из `public/`, справочник населённых пунктов и демо-адреса. На GitHub Pages нет Node-сервера, поэтому общая база подключена напрямую из браузера через бесплатный проект [Supabase](https://supabase.com) (`sadaka`, регион `eu-west-1`): адреса читаются и добавляются через REST API `public.addresses`, доступ для анонимного ключа ограничен правилами RLS (только `select` и `insert`). Демо-адреса лежат в `data/addresses.json` и в базе не хранятся.
+
+Чтобы сборка подключила общую базу, в шаге сборки workflow заданы переменные `SUPABASE_URL` и `SUPABASE_ANON_KEY` — это публичный (publishable) ключ, он и так виден в браузере посетителя. Без этих переменных (например, в CI-тестах) сайт собирается в локальном режиме: новые адреса сохраняются в браузере посетителя (localStorage), и подвал честно пишет об этом. Если общая база недоступна уже на опубликованном сайте, он так же переходит в локальный режим, чтобы добавление адресов продолжало работать. Полная общая база для серверной версии (Docker / FreeMilk / PostgreSQL) описана ниже.
 
 ## Хранилище данных
+
+Статическая версия на GitHub Pages хранит общие адреса в PostgreSQL проекта Supabase (таблица `public.addresses`, доступ через REST API с публичным ключом и RLS: чтение и добавление для роли `anon`). Запросы выполняются из браузера посетителя.
 
 Сервер Node.js (Express) поддерживает два режима:
 
@@ -61,9 +65,9 @@ CI настроен в `.github/workflows/ci.yml`: проверка синтак
 
 - `server/` — Express-сервер, API `/api/addresses`, справочник населённых пунктов Ингушетии (`settlements.js`), валидация, PostgreSQL/файловое хранилище, демо-данные.
 - `public/` — статический интерфейс без сборки: `index.html`, `styles.css`, `app.js`, `theme-init.js`, `favicon.svg`.
-- `tests/` — API-тесты и Playwright-сценарии для десктопа, телефона и статической версии GitHub Pages.
-- `scripts/build-pages.js` — сборка статического сайта для GitHub Pages в `_site/`.
-- `.github/workflows/pages.yml` — публикация статической версии на GitHub Pages.
+- `tests/` — API-тесты и Playwright-сценарии для десктопа, телефона и статической версии GitHub Pages (в том числе с имитацией общей базы Supabase).
+- `scripts/build-pages.js` — сборка статического сайта для GitHub Pages в `_site/`; при заданных `SUPABASE_URL` и `SUPABASE_ANON_KEY` пишет `backend-config.js` и подключает общую базу.
+- `.github/workflows/pages.yml` — публикация статической версии на GitHub Pages с общей базой Supabase.
 - `Dockerfile` — образ для публикации серверного приложения (порт `$PORT`, по умолчанию 8080).
 
 ## API
