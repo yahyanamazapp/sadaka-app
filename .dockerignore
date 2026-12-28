@@ -5,6 +5,7 @@ npm-debug.log
 .github
 data
 .test-data
+_site
 test-results
 playwright-report
 README.md

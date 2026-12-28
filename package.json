@@ -6,6 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
+    "build:pages": "node scripts/build-pages.js",
     "test": "node --test tests/api.test.js",
     "test:ui": "playwright test"
   },

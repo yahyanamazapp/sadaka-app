@@ -15,12 +15,20 @@ module.exports = defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: 'node tests/test-server.js',
-    url: 'http://127.0.0.1:4173/healthz',
-    reuseExistingServer: false,
-    timeout: 30000,
-  },
+  webServer: [
+    {
+      command: 'node tests/test-server.js',
+      url: 'http://127.0.0.1:4173/healthz',
+      reuseExistingServer: false,
+      timeout: 30000,
+    },
+    {
+      command: 'node scripts/build-pages.js && node tests/static-server.js',
+      url: 'http://127.0.0.1:4174/',
+      reuseExistingServer: false,
+      timeout: 30000,
+    },
+  ],
   projects: [
     {
       name: 'desktop',
@@ -39,6 +47,20 @@ module.exports = defineConfig({
           'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'static',
+      testMatch: /static\.spec\.js/,
+      use: {
+        browserName: 'chromium',
+        baseURL: 'http://127.0.0.1:4174/',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
         isMobile: true,
         hasTouch: true,
       },

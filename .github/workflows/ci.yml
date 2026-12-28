@@ -29,6 +29,9 @@ jobs:
           node --check server/app.js
           node --check server/store.js
           node --check server/validate.js
+          node --check server/settlements.js
+          node --check scripts/build-pages.js
+          node --check tests/static-server.js
           node --check public/app.js
           node --check public/theme-init.js
 

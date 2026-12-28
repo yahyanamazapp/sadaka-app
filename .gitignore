@@ -1,6 +1,7 @@
 node_modules/
 data/
 .test-data/
+_site/
 test-results/
 playwright-report/
 *.log

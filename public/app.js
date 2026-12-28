@@ -27,6 +27,14 @@ const THEME_COLORS = Object.freeze({
   dark: '#0c0c0b',
 });
 
+// На GitHub Pages сайт работает без Node-сервера: данные читаются из
+// статических JSON-файлов, а новые адреса сохраняются на устройстве.
+const STATIC_MODE =
+  window.location.hostname.endsWith('.github.io') ||
+  new URLSearchParams(window.location.search).has('static');
+
+const LOCAL_ADDRESSES_KEY = 'sadaka.localAddresses.v1';
+
 const FIELD_INPUTS = Object.freeze({
   city: ['add-city-select', 'add-city-new'],
   address: ['add-address'],
@@ -244,6 +252,48 @@ function saveCity(name) {
   }
 }
 
+function readLocalAddresses() {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ADDRESSES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizeAddress)
+      .filter((item) => item && !item.isDemo);
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalAddresses(list) {
+  window.localStorage.setItem(LOCAL_ADDRESSES_KEY, JSON.stringify(list));
+}
+
+function createLocalId() {
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return `local-${window.crypto.randomUUID()}`;
+    }
+  } catch {
+    // переходим к запасному варианту
+  }
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function canonicalCityName(name) {
+  const key = name.trim().toLocaleLowerCase('ru-RU');
+  const settlement = (state.settlements || []).find(
+    (item) => item.name.toLocaleLowerCase('ru-RU') === key,
+  );
+  if (settlement) return settlement.name;
+  const existing = (state.addresses || []).find(
+    (item) => item.city.toLocaleLowerCase('ru-RU') === key,
+  );
+  if (existing) return existing.city;
+  return name.charAt(0).toLocaleUpperCase('ru-RU') + name.slice(1);
+}
+
 /* ---------- Данные и города ---------- */
 
 function groupCities(addresses, settlements = state.settlements) {
@@ -297,11 +347,50 @@ function pickCity(groups) {
   state.city = firstCity.name;
 }
 
+async function loadStaticData() {
+  try {
+    const [addressesResponse, settlementsResponse] = await Promise.all([
+      fetch('data/addresses.json', { cache: 'no-store' }),
+      fetch('data/settlements.json', { cache: 'no-store' }),
+    ]);
+    if (!addressesResponse.ok || !settlementsResponse.ok) {
+      throw new Error(`HTTP ${addressesResponse.status}/${settlementsResponse.status}`);
+    }
+    const [sharedRaw, settlementsRaw] = await Promise.all([
+      addressesResponse.json(),
+      settlementsResponse.json(),
+    ]);
+    if (!Array.isArray(sharedRaw) || !Array.isArray(settlementsRaw)) {
+      throw new Error('Неожиданный формат данных');
+    }
+    const shared = sharedRaw.map(normalizeAddress).filter(Boolean);
+    const sharedIds = new Set(shared.map((item) => item.id));
+    const local = readLocalAddresses().filter((item) => !sharedIds.has(item.id));
+    state.addresses = [...local, ...shared];
+    state.settlements = normalizeSettlements(settlementsRaw);
+    state.storage = { mode: 'static', persistent: false };
+    state.loadError = false;
+  } catch (error) {
+    console.error('Не удалось загрузить данные GitHub Pages:', error);
+    state.addresses = null;
+    state.settlements = [];
+    state.storage = null;
+    state.loadError = true;
+  }
+}
+
 async function loadAddresses() {
   state.loading = true;
   state.loadError = false;
   state.addresses = null;
   render();
+
+  if (STATIC_MODE) {
+    await loadStaticData();
+    state.loading = false;
+    render();
+    return;
+  }
 
   try {
     const response = await fetch('/api/addresses', {
@@ -411,6 +500,12 @@ function renderStorageNote() {
   if (state.loadError || !state.storage) {
     use?.setAttribute('href', '#i-alert');
     els.storageNoteText.textContent = 'Не удалось получить сведения о хранилище.';
+    return;
+  }
+  if (state.storage.mode === 'static') {
+    use?.setAttribute('href', '#i-info');
+    els.storageNoteText.textContent =
+      'Версия на GitHub Pages: новые адреса сохраняются на этом устройстве.';
     return;
   }
   if (state.storage.persistent) {
@@ -1217,6 +1312,49 @@ function applyErrors(errors) {
   if (first) focusField(first);
 }
 
+function finishAddSuccess(address, toastMessage) {
+  state.addresses = [address, ...(state.addresses || []).filter((item) => item.id !== address.id)];
+  state.city = address.city;
+  state.query = '';
+  state.category = 'all';
+  state.newId = address.id;
+  els.addressSearch.value = '';
+  saveCity(address.city);
+  syncCategoryChips();
+
+  closeDialog(els.addDialog);
+  render();
+  highlightAndScroll(address.id);
+  showToast(toastMessage);
+}
+
+function submitStaticAddress(data) {
+  setSubmitting(true);
+  try {
+    const address = {
+      id: createLocalId(),
+      city: canonicalCityName(data.city),
+      address: data.address,
+      who: data.who,
+      category: data.category,
+      description: data.description,
+      contact: data.contact,
+      isDemo: false,
+      createdAt: new Date().toISOString(),
+    };
+    const local = readLocalAddresses();
+    saveLocalAddresses([address, ...local.filter((item) => item.id !== address.id)]);
+    finishAddSuccess(address, 'Адрес сохранён на этом устройстве');
+  } catch (error) {
+    console.error('Не удалось сохранить адрес на устройстве:', error);
+    showFormError(
+      'Не удалось сохранить адрес на этом устройстве. Проверьте настройки браузера и попробуйте ещё раз.',
+    );
+  } finally {
+    setSubmitting(false);
+  }
+}
+
 async function submitAddForm(event) {
   event.preventDefault();
   if (state.submitting) return;
@@ -1230,6 +1368,11 @@ async function submitAddForm(event) {
     for (const [field, message] of Object.entries(errors)) setFieldError(field, message);
     const first = FIELD_ORDER.find((field) => errors[field]);
     if (first) focusField(first);
+    return;
+  }
+
+  if (STATIC_MODE) {
+    submitStaticAddress(data);
     return;
   }
 
@@ -1287,19 +1430,7 @@ async function submitAddForm(event) {
       return;
     }
 
-    state.addresses = [address, ...(state.addresses || []).filter((item) => item.id !== address.id)];
-    state.city = address.city;
-    state.query = '';
-    state.category = 'all';
-    state.newId = address.id;
-    els.addressSearch.value = '';
-    saveCity(address.city);
-    syncCategoryChips();
-
-    closeDialog(els.addDialog);
-    render();
-    highlightAndScroll(address.id);
-    showToast('Адрес опубликован');
+    finishAddSuccess(address, 'Адрес опубликован');
   } catch (error) {
     console.error('Не удалось отправить адрес:', error);
     showFormError('Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.');
