@@ -21,6 +21,13 @@ const server = http.createServer((request, response) => {
   try {
     const url = new URL(request.url || '/', 'http://127.0.0.1');
     let pathname = decodeURIComponent(url.pathname);
+    // GitHub Pages для проектного сайта отдаёт файлы из подпапки /sadaka-app/.
+    if (pathname === '/sadaka-app') {
+      response.writeHead(302, { Location: '/sadaka-app/' });
+      response.end();
+      return;
+    }
+    if (pathname.startsWith('/sadaka-app/')) pathname = pathname.slice('/sadaka-app'.length);
     if (pathname.endsWith('/')) pathname += 'index.html';
     const filePath = path.normalize(path.join(root, pathname));
     if (!filePath.startsWith(root + path.sep)) {

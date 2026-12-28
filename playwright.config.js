@@ -24,7 +24,7 @@ module.exports = defineConfig({
     },
     {
       command: 'node scripts/build-pages.js && node tests/static-server.js',
-      url: 'http://127.0.0.1:4174/',
+      url: 'http://127.0.0.1:4174/sadaka-app/',
       reuseExistingServer: false,
       timeout: 30000,
     },

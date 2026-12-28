@@ -12,7 +12,7 @@ test.describe('Садака — версия для GitHub Pages', () => {
       if (message.type() === 'error') errors.push(message.text());
     });
 
-    await page.goto('/?static=1');
+    await page.goto('/sadaka-app/?static=1');
     await expect(page).toHaveTitle(/Садака/);
     await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
     await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
