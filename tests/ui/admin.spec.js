@@ -908,6 +908,38 @@ test.describe('Садака — админ-панель', () => {
     await expect(totals.filter({ hasText: 'За 30 дней' })).toContainText('30');
     await expect(totals.filter({ hasText: 'За всё время' })).toContainText('52');
 
+    // Переключатель периода пересчитывает график из уже загруженных данных
+    const periodGroup = page.locator('.visits-period');
+    await expect(periodGroup.locator('input[name="visitsPeriod"]')).toHaveCount(3);
+    await expect(periodGroup.locator('input[value="14"]')).toBeChecked();
+    await periodGroup.locator('label.segmented-option', { hasText: '7 дней' }).click();
+    await expect(chart.locator('.admin-chart-col')).toHaveCount(7);
+    await expect(page.locator('.admin-stats-total')).toHaveText(
+      'За 7 дней: 12 · в среднем в день: 1,7',
+    );
+    await expect(totals.filter({ hasText: 'За 7 дней' })).toContainText('20');
+
+    await periodGroup.locator('label.segmented-option', { hasText: '30 дней' }).click();
+    await expect(chart.locator('.admin-chart-col')).toHaveCount(30);
+    await expect(chart).toHaveClass(/admin-chart--visits--dense/);
+    await expect(page.locator('.admin-stats-total')).toHaveText(
+      'За 30 дней: 12 · в среднем в день: 0,4',
+    );
+    const overflow30 = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow30).toBeLessThanOrEqual(1);
+
+    await periodGroup.locator('label.segmented-option', { hasText: '7 дней' }).click();
+    await expect(periodGroup.locator('input[value="7"]')).toBeChecked();
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Адреса' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Адреса');
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Посещения' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Посещения');
+    await expect(page.locator('.visits-period input[value="7"]')).toBeChecked();
+    await expect(chart.locator('.admin-chart-col')).toHaveCount(7);
+    expect(rpcCalls.filter((call) => call.name === 'admin_visits')).toHaveLength(1);
+
     const visitCall = rpcCalls.find((call) => call.name === 'admin_visits');
     expect(visitCall.body.p_password).toBe(ADMIN_PASSWORD);
     const overflow = await page.evaluate(

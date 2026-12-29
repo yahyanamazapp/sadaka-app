@@ -33,6 +33,9 @@ const BACKEND = (() => {
 })();
 
 const PASSWORD_KEY = 'sadaka.admin.password';
+const VISITS_PERIOD_KEY = 'sadaka.admin.visitsPeriod';
+const VISIT_PERIODS = Object.freeze([7, 14, 30]);
+const DEFAULT_VISITS_PERIOD = 14;
 
 const state = {
   password: '',
@@ -55,6 +58,7 @@ const state = {
   visits: null,
   visitsLoading: false,
   visitsError: false,
+  visitsPeriod: DEFAULT_VISITS_PERIOD,
   backupData: null,
   onlyStale: false,
   tab: 'addresses',
@@ -98,6 +102,11 @@ function plural(n, one, few, many) {
 
 function countAddresses(n) {
   return `${n} ${plural(n, 'адрес', 'адреса', 'адресов')}`;
+}
+
+function normalizeVisitsPeriod(value) {
+  const period = Number(value);
+  return VISIT_PERIODS.includes(period) ? period : DEFAULT_VISITS_PERIOD;
 }
 
 function readSession(key) {
@@ -284,6 +293,7 @@ function closeDialog(dialog) {
 }
 
 async function enterPanel() {
+  state.visitsPeriod = normalizeVisitsPeriod(readSession(VISITS_PERIOD_KEY));
   showView('panel');
   els.password.value = '';
   showLoginError('');
@@ -324,6 +334,7 @@ function resetTab() {
   state.visits = null;
   state.visitsLoading = false;
   state.visitsError = false;
+  state.visitsPeriod = DEFAULT_VISITS_PERIOD;
   state.backupData = null;
   state.onlyStale = false;
   state.materials = { format: 'poster', city: '' };
@@ -349,6 +360,7 @@ function leavePanel(message) {
   state.editingItem = null;
   els.search.value = '';
   writeSession(PASSWORD_KEY, null);
+  writeSession(VISITS_PERIOD_KEY, null);
   resetTab();
   showView('login');
   els.loginForm.hidden = false;
@@ -1139,28 +1151,70 @@ function renderVisits() {
   els.list.appendChild(buildVisitsView({ total, today, week, month, days }));
 }
 
+function buildVisitsPeriodControl(activePeriod) {
+  const group = document.createElement('div');
+  group.className = 'segmented visits-period';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Период графика посещений');
+
+  for (const option of VISIT_PERIODS) {
+    const label = document.createElement('label');
+    label.className = 'segmented-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'visitsPeriod';
+    input.value = String(option);
+    input.checked = option === activePeriod;
+    const text = document.createElement('span');
+    text.textContent = `${option} ${plural(option, 'день', 'дня', 'дней')}`;
+    label.append(input, text);
+    group.appendChild(label);
+  }
+
+  group.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.name !== 'visitsPeriod') return;
+    const period = normalizeVisitsPeriod(target.value);
+    state.visitsPeriod = period;
+    writeSession(VISITS_PERIOD_KEY, String(period));
+    renderVisits();
+    const selected = els.list.querySelector(`input[name="visitsPeriod"][value="${period}"]`);
+    if (selected) selected.focus({ preventScroll: true });
+  });
+
+  return group;
+}
+
 function buildVisitsView(visits) {
   const container = document.createElement('div');
   container.className = 'admin-stats-grid';
 
-  const days = visits.days.slice(-14);
+  const period = normalizeVisitsPeriod(state.visitsPeriod);
+  const days = visits.days.slice(-period);
   const maxVisits = Math.max(1, ...days.map((entry) => entry.visits));
   const periodLabel = `За ${days.length} ${plural(days.length, 'день', 'дня', 'дней')}`;
+  const dense = days.length > 14;
 
   const chartCard = document.createElement('section');
   chartCard.className = 'admin-stats-card';
+  const chartHead = document.createElement('div');
+  chartHead.className = 'admin-visits-head';
   const chartTitle = document.createElement('h2');
   chartTitle.className = 'admin-stats-title';
   chartTitle.textContent = 'Посещения сайта';
-  chartCard.appendChild(chartTitle);
+  chartHead.append(chartTitle, buildVisitsPeriodControl(period));
+  chartCard.appendChild(chartHead);
 
   const chart = document.createElement('div');
-  chart.className = 'admin-chart admin-chart--visits';
+  chart.className = `admin-chart admin-chart--visits${dense ? ' admin-chart--visits--dense' : ''}`;
+  chart.style.gridTemplateColumns = `repeat(${Math.max(days.length, 1)}, minmax(0, 1fr))`;
   chart.setAttribute('role', 'img');
   chart.setAttribute('aria-label', `График посещений сайта: ${periodLabel.toLowerCase()}`);
+  const labelStep = dense ? Math.ceil(days.length / 7) : 1;
 
   let periodTotal = 0;
-  for (const entry of days) {
+  for (let index = 0; index < days.length; index += 1) {
+    const entry = days[index];
     periodTotal += entry.visits;
     const col = document.createElement('div');
     col.className = 'admin-chart-col';
@@ -1181,7 +1235,9 @@ function buildVisitsView(visits) {
 
     const date = document.createElement('span');
     date.className = 'admin-chart-date';
-    date.textContent = entry.day.slice(8, 10);
+    if (index % labelStep === 0 || index === days.length - 1) {
+      date.textContent = entry.day.slice(8, 10);
+    }
 
     col.append(value, barWrap, date);
     chart.appendChild(col);

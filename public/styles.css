@@ -3054,13 +3054,44 @@ dialog.sheet::backdrop {
   align-items: end;
 }
 
+.admin-visits-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.admin-visits-head .admin-stats-title {
+  margin-bottom: 0;
+}
+
+.visits-period {
+  margin-bottom: 0;
+}
+
+.visits-period .segmented-option span {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
 .admin-chart--visits {
-  grid-template-columns: repeat(14, minmax(0, 1fr));
   gap: 4px;
+}
+
+.admin-chart--visits--dense {
+  gap: 2px;
 }
 
 .admin-chart--visits .admin-chart-value {
   font-size: 10px;
+}
+
+.admin-chart--visits--dense .admin-chart-value,
+.admin-chart--visits--dense .admin-chart-date {
+  font-size: 8px;
 }
 
 .admin-chart-col {
