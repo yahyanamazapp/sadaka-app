@@ -131,6 +131,8 @@ function versionAssets(html) {
     ['src="theme-init.js"', 'theme-init.js'],
     ['src="app.js"', 'app.js'],
     ['src="admin.js"', 'admin.js'],
+    ['src="vendor/qrcode.js"', 'vendor/qrcode.js'],
+    ['src="card.js"', 'card.js'],
   ]) {
     if (!result.includes(from)) continue;
     result = result.replace(from, from.replace(file, versioned(file)));
@@ -170,7 +172,7 @@ adminHtml = injectBackendConfig(adminHtml, 'admin.js');
 
 fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
 fs.writeFileSync(path.join(outDir, 'admin.html'), adminHtml, 'utf8');
-for (const page of ['privacy.html', 'terms.html']) {
+for (const page of ['privacy.html', 'terms.html', 'card.html']) {
   const html = versionAssets(fs.readFileSync(path.join(outDir, page), 'utf8'));
   fs.writeFileSync(path.join(outDir, page), html, 'utf8');
 }
