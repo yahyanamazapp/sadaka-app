@@ -3033,6 +3033,13 @@ function renderFavorites() {
     const actions = document.createElement('div');
     actions.className = 'favorite-item-actions';
 
+    const route = document.createElement('button');
+    route.type = 'button';
+    route.className = 'button button--primary button--sm';
+    route.append(createIcon('#i-navigation', 'icon icon--sm'), document.createTextNode('Маршрут'));
+    route.addEventListener('click', () => openRouteDialog(item, { keepOthers: true }));
+    actions.appendChild(route);
+
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'button button--outline button--sm';
@@ -3834,7 +3841,7 @@ function routeProviders(item) {
   }));
 }
 
-function openRouteDialog(item) {
+function openRouteDialog(item, { keepOthers = false } = {}) {
   els.routeAddress.textContent = fullAddress(item);
   els.routeHint.textContent = isIOSDevice
     ? 'На iPhone Apple Maps откроется сразу в приложении «Карты». Остальные сервисы — на выбор.'
@@ -3878,7 +3885,7 @@ function openRouteDialog(item) {
     fragment.appendChild(link);
   }
   els.routeList.replaceChildren(fragment);
-  openDialog(els.routeDialog);
+  openDialog(els.routeDialog, { keepOthers });
 }
 
 /* ---------- Диалоги ---------- */

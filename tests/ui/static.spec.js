@@ -2757,6 +2757,85 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('«Маршрут» в избранном открывает выбор навигатора офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const addressA = {
+      id: 'fav-route-a',
+      city: 'Сунжа',
+      address: 'ул. Маршрутная, 1',
+      who: 'Семья для маршрута',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    await page.addInitScript(
+      ({ row }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify([row]));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify([row]));
+      },
+      { row: addressA },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#favorites-count')).toHaveText('1');
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const favoriteItem = favorites.locator('.favorite-item');
+    await expect(favoriteItem).toHaveCount(1);
+    await expect(favoriteItem.getByRole('button', { name: 'Перейти к городу' })).toBeVisible();
+    const savedBefore = await page.evaluate(() => localStorage.getItem('sadaka.favorites.v1'));
+
+    await favoriteItem.getByRole('button', { name: 'Маршрут' }).click();
+    const routeDialog = page.locator('#route-dialog');
+    await expect(routeDialog).toBeVisible();
+    await expect(routeDialog.locator('#route-address')).toHaveText('Сунжа, ул. Маршрутная, 1');
+    await expect(routeDialog.locator('.route-option')).toHaveCount(4);
+    const encoded = encodeURIComponent('Сунжа, ул. Маршрутная, 1');
+    await expect(routeDialog.locator('[data-provider="apple"]')).toHaveAttribute(
+      'href',
+      `https://maps.apple.com/?daddr=${encoded}&dirflg=d`,
+    );
+    await expect(routeDialog.locator('[data-provider="yandex"]')).toHaveAttribute(
+      'href',
+      `https://yandex.ru/maps/?rtext=~${encoded}&rtt=auto`,
+    );
+    await expect(routeDialog.locator('[data-provider="google"]')).toHaveAttribute(
+      'href',
+      `https://www.google.com/maps/dir/?api=1&destination=${encoded}`,
+    );
+    await expect(routeDialog.locator('[data-provider="2gis"]')).toHaveAttribute(
+      'href',
+      `https://2gis.ru/search/${encoded}`,
+    );
+    expect(await favorites.evaluate((node) => node.open)).toBe(true);
+
+    await routeDialog.locator('[data-close-dialog]').first().click();
+    await expect(routeDialog).toBeHidden();
+    await expect(favorites).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.favorites.v1'))).toBe(savedBefore);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
