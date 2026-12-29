@@ -4208,6 +4208,18 @@ dialog.sheet::backdrop {
   margin: -6px 0 16px;
 }
 
+.city-share-button--mobile {
+  display: inline-flex;
+  margin: -6px 0 16px 8px;
+}
+
+.city-head-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .city-head-actions {
   display: flex;
   flex-direction: column;
@@ -4237,7 +4249,8 @@ dialog.sheet::backdrop {
 }
 
 @media (min-width: 900px) {
-  .my-city-toggle--mobile {
+  .my-city-toggle--mobile,
+  .city-share-button--mobile {
     display: none;
   }
 }

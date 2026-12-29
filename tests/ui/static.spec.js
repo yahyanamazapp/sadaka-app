@@ -669,6 +669,109 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('кнопка «Поделиться» в шапке города: ссылка, текст, офлайн и режим «Везде»', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const base = {
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      createdAt: new Date().toISOString(),
+    };
+    const rows = [
+      { ...base, id: 'city-share-sunzha', city: 'Сунжа', address: 'ул. Городская, 1', who: 'Семья в Сунже' },
+      { ...base, id: 'city-share-nazran', city: 'Назрань', address: 'ул. Городская, 2', who: 'Семья в Назрани' },
+    ];
+    await page.addInitScript((addresses) => {
+      try {
+        Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      } catch {
+        // ignore
+      }
+      window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(addresses));
+    }, rows);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    const mobileShare = page.locator('.city-share-button--mobile');
+    const desktopShare = page.locator('.city-header [data-city-share]');
+    await expect(mobileShare).toBeVisible();
+    await expect(mobileShare).toHaveText('Поделиться');
+    await expect(desktopShare).toBeHidden();
+    await expect(page.locator('#share-list')).toBeVisible();
+    await expect(page.locator('#share-list')).toHaveText('Поделиться списком');
+
+    // В режиме «Везде» кнопка скрыта, при возврате к городу — снова видна
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Поиск везде');
+    await expect(mobileShare).toBeHidden();
+    await page.locator('#search-scope label.segmented-option', { hasText: 'В этом городе' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(mobileShare).toBeVisible();
+
+    const baseUrl = await page.evaluate(() => `${location.origin}${location.pathname}`);
+    const sunzhaUrl = `${baseUrl}?city=${encodeURIComponent('Сунжа')}`;
+
+    // Без Web Share API ссылка копируется в буфер, в том числе офлайн
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await mobileShare.click();
+    await expect(page.locator('#toast')).toHaveText(
+      'Ссылка на город скопирована — можно отправить в мессенджере',
+    );
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sunzhaUrl);
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    // Системное меню «Поделиться» получает ссылку и короткий текст
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        value: async (data) => {
+          window.__sharedCity = data;
+        },
+        configurable: true,
+      });
+    });
+    await mobileShare.click();
+    await page.waitForFunction(() => Boolean(window.__sharedCity));
+    expect(await page.evaluate(() => window.__sharedCity)).toEqual({
+      title: 'Садака — помощь рядом',
+      text: 'Садака — помощь рядом. Сунжа',
+      url: sunzhaUrl,
+    });
+
+    // После смены города кнопка делится уже новым городом
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await cityDialog.locator('#city-search-sheet').fill('назрань');
+    await cityDialog.locator('.city-row').click();
+    await expect(cityDialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await page.evaluate(() => {
+      window.__sharedCity = null;
+    });
+    await mobileShare.click();
+    await page.waitForFunction(() => Boolean(window.__sharedCity));
+    expect(await page.evaluate(() => window.__sharedCity)).toEqual({
+      title: 'Садака — помощь рядом',
+      text: 'Садака — помощь рядом. Назрань',
+      url: `${baseUrl}?city=${encodeURIComponent('Назрань')}`,
+    });
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+  });
+
   test('карточка адреса картинкой: форматы, QR, PNG и работа офлайн', async ({ page, context }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

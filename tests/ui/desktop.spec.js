@@ -367,4 +367,42 @@ test.describe('Садака — десктоп', () => {
     await expect(aliRows).toHaveCount(1);
     await expect(aliRows).toContainText('1 адрес');
   });
+
+  test('кнопка «Поделиться» в шапке выбранного города', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.goto('/');
+    await expect(page.locator('#city-heading')).toHaveText('Назрань');
+    const share = page.locator('.city-header [data-city-share]');
+    await expect(share).toBeVisible();
+    await expect(share).toHaveText('Поделиться');
+    await expect(page.locator('.city-share-button--mobile')).toBeHidden();
+
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#city-heading')).toHaveText('Поиск по всей Ингушетии');
+    await expect(share).toBeHidden();
+    await page.locator('#search-scope label.segmented-option', { hasText: 'В этом городе' }).click();
+    await expect(page.locator('#city-heading')).toHaveText('Назрань');
+    await expect(share).toBeVisible();
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        value: async (data) => {
+          window.__sharedCity = data;
+        },
+        configurable: true,
+      });
+    });
+    await share.click();
+    await page.waitForFunction(() => Boolean(window.__sharedCity));
+    const shared = await page.evaluate(() => window.__sharedCity);
+    expect(shared.text).toBe('Садака — помощь рядом. Назрань');
+    expect(shared.url).toBe(
+      `http://127.0.0.1:4173/?city=${encodeURIComponent('Назрань')}`,
+    );
+    expect(errors).toEqual([]);
+  });
 });

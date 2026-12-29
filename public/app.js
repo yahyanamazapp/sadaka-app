@@ -474,6 +474,9 @@ function renderMyCityHeader(group) {
     );
     button.title = pinned ? 'Убрать из моего города' : 'Сделать моим городом';
   });
+  document.querySelectorAll('[data-city-share]').forEach((button) => {
+    button.hidden = !city || state.searchScope === 'all';
+  });
   if (!els.myCityNews) return;
   if (city && pinned && state.pinnedNewCount > 0) {
     els.myCityNews.hidden = false;
@@ -2810,6 +2813,31 @@ function shareCityUrl(city) {
   return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
 }
 
+function buildCityShareText(city) {
+  return `Садака — помощь рядом. ${city}`;
+}
+
+async function handleShareCity() {
+  if (!state.city || state.searchScope === 'all') return;
+  const city = state.city;
+  const text = buildCityShareText(city);
+  const url = shareCityUrl(city);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Садака — помощь рядом', text, url });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  const ok = await copyToClipboard(url);
+  showToast(
+    ok
+      ? 'Ссылка на город скопирована — можно отправить в мессенджере'
+      : 'Не удалось скопировать ссылку. Попробуйте ещё раз.',
+  );
+}
+
 function collectShareListItems() {
   if (!state.addresses || state.loading || state.loadError) return [];
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
@@ -4383,6 +4411,9 @@ function bindEvents() {
     button.addEventListener('click', () => {
       if (state.city) toggleMyCity(state.city);
     });
+  });
+  document.querySelectorAll('[data-city-share]').forEach((button) => {
+    button.addEventListener('click', () => handleShareCity());
   });
 
   els.citySelectMobile.addEventListener('click', () => {

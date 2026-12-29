@@ -273,6 +273,10 @@
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-housing"></use></svg>
           <span>Мой город</span>
         </button>
+        <button class="button button--outline button--sm city-share-button city-share-button--mobile" type="button" data-city-share hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
+          <span>Поделиться</span>
+        </button>
 
         <header class="city-header">
           <div>
@@ -281,10 +285,16 @@
           </div>
           <div class="city-head-actions">
             <p class="city-meta" id="city-meta"></p>
-            <button class="button button--outline button--sm my-city-toggle" type="button" data-my-city-toggle aria-pressed="false" hidden>
-              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-housing"></use></svg>
-              <span>Мой город</span>
-            </button>
+            <div class="city-head-buttons">
+              <button class="button button--outline button--sm city-share-button" type="button" data-city-share hidden>
+                <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
+                <span>Поделиться</span>
+              </button>
+              <button class="button button--outline button--sm my-city-toggle" type="button" data-my-city-toggle aria-pressed="false" hidden>
+                <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-housing"></use></svg>
+                <span>Мой город</span>
+              </button>
+            </div>
           </div>
         </header>
 
