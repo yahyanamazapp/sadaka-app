@@ -114,6 +114,7 @@ const state = {
   city: null,
   query: '',
   category: 'all',
+  notesOnly: false,
   searchScope: 'city',
   sort: 'default',
   hiddenDemos: new Set(),
@@ -883,6 +884,7 @@ function applyUrlOnLoad() {
   if (targetAddress) {
     state.query = '';
     state.category = 'all';
+    state.notesOnly = false;
     state.searchScope = 'city';
     state.newId = targetAddress.id;
     els.addressSearch.value = '';
@@ -926,6 +928,7 @@ function handlePopState() {
   if (targetCity) state.city = targetCity;
   state.query = '';
   state.category = 'all';
+  state.notesOnly = false;
   state.searchScope = 'city';
   state.newId = targetAddress ? targetAddress.id : null;
   state.doneOpen = false;
@@ -965,6 +968,7 @@ function syncSortControl() {
 }
 
 function matchesActiveFilter(item, q) {
+  if (state.notesOnly && !getAddressNote(item.id)) return false;
   if (state.category === 'needed') return !item.helpDone && matchesAddressSearch(item, q);
   if (state.category === 'urgent') return isNeededUntilUrgent(item) && matchesAddressSearch(item, q);
   if (state.category !== 'all' && item.category !== state.category) return false;
@@ -1004,13 +1008,21 @@ function renderGlobalResults() {
   if (matched.length === 0) {
     els.cards.hidden = true;
     els.emptyState.hidden = false;
-    if (available.length === 0 && !q && state.category === 'all') {
+    if (available.length === 0 && !q && state.category === 'all' && !state.notesOnly) {
       els.emptyIconUse.setAttribute('href', '#i-pin');
       els.emptyTitle.textContent = 'Пока нет адресов';
       els.emptyText.textContent = 'Пока никто не добавил адрес. Вы можете сделать это первым.';
       els.emptyAction.hidden = false;
       els.emptyAction.textContent = 'Добавить адрес';
       els.emptyAction.onclick = () => openAddDialog();
+    } else if (state.notesOnly) {
+      els.emptyIconUse.setAttribute('href', '#i-note');
+      els.emptyTitle.textContent = 'Адресов с заметками нет';
+      els.emptyText.textContent =
+        'Нажмите «Заметка» на карточке — адрес с вашей заметкой появится здесь.';
+      els.emptyAction.hidden = false;
+      els.emptyAction.textContent = 'Показать все адреса';
+      els.emptyAction.onclick = () => resetFilters();
     } else if (urgentOnly) {
       els.emptyIconUse.setAttribute('href', '#i-calendar');
       els.emptyTitle.textContent = 'Срочных адресов нет';
@@ -1042,6 +1054,7 @@ function renderGlobalResults() {
 function openAddressCard(item, { push = true } = {}) {
   state.query = '';
   state.category = 'all';
+  state.notesOnly = false;
   state.searchScope = 'city';
   state.doneOpen = false;
   state.newId = item.id;
@@ -1654,12 +1667,14 @@ function selectCity(name, { push = true } = {}) {
     changed ||
     state.searchScope === 'all' ||
     Boolean(state.query) ||
-    state.category !== 'all';
+    state.category !== 'all' ||
+    state.notesOnly;
   state.city = name;
   if (changed) saveCity(name);
   if (resetting) {
     state.query = '';
     state.category = 'all';
+    state.notesOnly = false;
     state.searchScope = 'city';
     state.newId = null;
     state.doneOpen = false;
@@ -1672,9 +1687,10 @@ function selectCity(name, { push = true } = {}) {
 }
 
 function syncCategoryChips() {
-  els.categoryFilters.querySelectorAll('.chip').forEach((chip) => {
+  els.categoryFilters.querySelectorAll('.chip[data-category]').forEach((chip) => {
     chip.setAttribute('aria-pressed', chip.dataset.category === state.category ? 'true' : 'false');
   });
+  els.noteFilter.setAttribute('aria-pressed', state.notesOnly ? 'true' : 'false');
 }
 
 function renderAddressSearchControls() {
@@ -1710,7 +1726,7 @@ function renderResults(group) {
   const demosInCity = all.filter((item) => item.isDemo);
   const hiddenDemosInCity = demosInCity.filter((item) => state.hiddenDemos.has(item.id));
   const visibleDemosInCity = demosInCity.filter((item) => !state.hiddenDemos.has(item.id));
-  const filtersActive = Boolean(q) || state.category !== 'all';
+  const filtersActive = Boolean(q) || state.category !== 'all' || state.notesOnly;
 
   els.shareList.hidden = visible.length === 0;
   els.resultsInfo.hidden = !filtersActive;
@@ -1775,6 +1791,12 @@ function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hidd
     text = 'В этом населённом пункте ещё никто не добавил адрес. Вы можете сделать это первым.';
     actionText = 'Добавить адрес';
     action = () => openAddDialog();
+  } else if (state.notesOnly && filteredCount === 0) {
+    icon = 'i-note';
+    title = 'Адресов с заметками нет';
+    text = 'Нажмите «Заметка» на карточке — адрес с вашей заметкой появится здесь.';
+    actionText = 'Показать все адреса';
+    action = () => resetFilters();
   } else if (state.category === 'urgent' && filteredCount === 0) {
     icon = 'i-calendar';
     title = 'Срочных адресов нет';
@@ -1907,6 +1929,7 @@ function renderNoCities() {
 function resetFilters() {
   state.query = '';
   state.category = 'all';
+  state.notesOnly = false;
   els.addressSearch.value = '';
   syncCategoryChips();
   renderAddressSearchControls();
@@ -3857,6 +3880,7 @@ function finishAddSuccess(address, toastMessage) {
   state.city = address.city;
   state.query = '';
   state.category = 'all';
+  state.notesOnly = false;
   state.newId = address.id;
   els.addressSearch.value = '';
   saveCity(address.city);
@@ -4242,6 +4266,12 @@ function bindEvents() {
   els.categoryFilters.addEventListener('click', (event) => {
     const chip = event.target instanceof Element ? event.target.closest('.chip') : null;
     if (!chip) return;
+    if (chip === els.noteFilter) {
+      state.notesOnly = !state.notesOnly;
+      syncCategoryChips();
+      render();
+      return;
+    }
     const category = chip.dataset.category || 'all';
     if (
       category !== 'all' &&
@@ -4327,6 +4357,7 @@ function cacheElements() {
     'search-scope',
     'sort-select',
     'category-filters',
+    'note-filter',
     'results-info',
     'refresh-open',
     'share-list',

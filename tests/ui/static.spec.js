@@ -1673,4 +1673,189 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('фильтр «С заметкой»: заметки, поиск, категории, «Срочно», «Везде» и офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const shift = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return fmt(d);
+    };
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addresses = [
+      {
+        ...base,
+        id: 'local-note-a',
+        address: 'ул. Заметная, 1',
+        who: 'Семья с заметкой',
+        neededUntil: shift(2),
+      },
+      {
+        ...base,
+        id: 'local-note-b',
+        address: 'ул. Одежда, 2',
+        who: 'Одежда с заметкой',
+        category: 'clothing',
+        description: 'Нужна тёплая одежда для детей.',
+      },
+      {
+        ...base,
+        id: 'local-note-c',
+        address: 'ул. Без заметки, 3',
+        who: 'Срочный без заметки',
+        neededUntil: shift(1),
+      },
+      {
+        ...base,
+        id: 'local-note-d',
+        address: 'ул. Скрытая, 4',
+        who: 'Скрытый с заметкой',
+        hidden: true,
+        neededUntil: shift(1),
+      },
+      {
+        ...base,
+        id: 'local-note-e',
+        address: 'ул. Завершённая, 5',
+        who: 'Завершённый с заметкой',
+        category: 'clothing',
+        description: 'Нужна одежда, помощь уже оказана.',
+        helpDone: true,
+      },
+      {
+        ...base,
+        id: 'local-note-f',
+        city: 'Назрань',
+        address: 'ул. Назрановская, 6',
+        who: 'Назрань с заметкой',
+        description: 'Нужна помощь в Назрани.',
+      },
+      {
+        ...base,
+        id: 'local-note-g',
+        address: 'ул. Лекарственная, 7',
+        who: 'Лекарства без заметки',
+        category: 'medicine',
+        description: 'Нужны лекарства на месяц.',
+      },
+    ];
+    const notes = {
+      'local-note-a': 'Позвонить в пятницу',
+      'local-note-b': 'Купить тёплую одежду',
+      'local-note-d': 'Скрытая заметка',
+      'local-note-e': 'Завершённая заметка',
+      'local-note-f': 'Назранская заметка',
+    };
+    await page.addInitScript(
+      ({ rows, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      { rows: addresses, noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const noteFilter = page.locator('#note-filter');
+    const activeTitles = page.locator('#cards > .card .card-title');
+    await expect(noteFilter).toBeVisible();
+    await expect(noteFilter).toHaveText('С заметкой');
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'false');
+    await expect(activeTitles).toHaveText([
+      'Семья с заметкой',
+      'Одежда с заметкой',
+      'Срочный без заметки',
+      'Лекарства без заметки',
+    ]);
+
+    // Показывает только адреса с заметкой; скрытые и завершённые не попадают в активные
+    await noteFilter.click();
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 3');
+    await expect(activeTitles).toHaveText(['Семья с заметкой', 'Одежда с заметкой']);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый с заметкой');
+    await expect(page.locator('#done-block')).toContainText('Завершённый с заметкой');
+    await expect(page.locator('#cards > .card', { hasText: 'Завершённый с заметкой' })).toHaveCount(0);
+    const cardA = page.locator('#cards > .card', { hasText: 'ул. Заметная, 1' });
+    await expect(cardA.locator('[data-slot="note-text"]')).toHaveText('Позвонить в пятницу');
+    await expect(cardA.locator('[data-slot="note-row"]')).toBeVisible();
+
+    // Работает вместе с поиском
+    await page.locator('#address-search').fill('Семья');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 1');
+    await expect(activeTitles).toHaveText(['Семья с заметкой']);
+    await page.locator('#address-search-clear').click();
+    await expect(activeTitles).toHaveText(['Семья с заметкой', 'Одежда с заметкой']);
+
+    // Работает вместе с фильтром категории
+    await page.locator('#category-filters').getByRole('button', { name: 'Продукты' }).click();
+    await expect(activeTitles).toHaveText(['Семья с заметкой']);
+    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
+    await expect(activeTitles).toHaveText(['Семья с заметкой', 'Одежда с заметкой']);
+
+    // Работает вместе с фильтром «Срочно»
+    await page.locator('#category-filters').getByRole('button', { name: 'Срочно' }).click();
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(activeTitles).toHaveText(['Семья с заметкой']);
+    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
+
+    // Пустое состояние и сброс фильтров
+    await page.locator('#category-filters').getByRole('button', { name: 'Лекарства' }).click();
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#empty-title')).toHaveText('Адресов с заметками нет');
+    await expect(page.locator('#empty-action')).toHaveText('Показать все адреса');
+    await page.locator('#empty-action').click();
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'false');
+    await expect(activeTitles).toHaveCount(4);
+    await expect(page.locator('#address-search')).toHaveValue('');
+
+    // Режим «Везде» показывает заметки из всех городов
+    await noteFilter.click();
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Поиск везде');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 4');
+    await expect(activeTitles).toHaveText([
+      'Назрань с заметкой',
+      'Семья с заметкой',
+      'Одежда с заметкой',
+    ]);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый с заметкой');
+    await expect(page.locator('#done-block')).toContainText('Завершённый с заметкой');
+
+    // Офлайн-режим: фильтр доступен и продолжает работать
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(noteFilter).toBeVisible();
+    await noteFilter.click();
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'false');
+    await expect(activeTitles).toHaveCount(5);
+    await noteFilter.click();
+    await expect(noteFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(activeTitles).toHaveCount(3);
+    await expect(cardA.locator('[data-slot="note-row"]')).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });
