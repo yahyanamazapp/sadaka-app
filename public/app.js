@@ -2993,7 +2993,7 @@ function renderFavorites() {
   const q = rawQuery.toLocaleLowerCase('ru-RU');
   const matches = q ? favorites.filter((item) => matchesFavoritesSearch(item, q)) : favorites;
   const hasMatches = matches.length > 0;
-  els.favoritesSearch.hidden = !hasFavorites;
+  els.favoritesSearchField.hidden = !hasFavorites;
   els.favoritesShare.hidden = !hasFavorites;
   els.favoritesSearchClear.hidden = els.favoritesSearch.value.length === 0;
   els.favoritesList.replaceChildren();
@@ -4699,6 +4699,7 @@ function cacheElements() {
     'cities-sheet-empty',
     'city-sheet-add',
     'favorites-dialog',
+    'favorites-search-field',
     'favorites-search',
     'favorites-search-clear',
     'favorites-share',
