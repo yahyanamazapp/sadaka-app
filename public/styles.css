@@ -2043,8 +2043,62 @@ dialog.sheet::backdrop {
   margin-bottom: 12px;
 }
 
-.favorites-share {
+.favorites-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 14px;
+}
+
+.favorites-actions .favorites-share {
+  flex: 1 1 auto;
+  width: auto;
+  margin-bottom: 0;
+}
+
+.favorites-clear {
+  flex: 0 0 auto;
+  color: var(--danger);
+}
+
+.favorites-clear:hover {
+  color: var(--danger);
+  background: var(--surface);
+}
+
+.favorites-confirm {
+  margin-bottom: 14px;
+  padding: 14px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.favorites-confirm-text {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.favorites-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.favorites-confirm-actions .button {
+  flex: 1 1 auto;
+}
+
+.favorites-clear-apply {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--paper);
+}
+
+.favorites-clear-apply:hover {
+  opacity: 0.86;
 }
 
 .favorites-list {
@@ -4028,6 +4082,10 @@ dialog.sheet::backdrop {
 
   html[data-font="large"] .favorite-item p {
     font-size: 17px;
+  }
+
+  html[data-font="large"] .favorites-confirm-text {
+    font-size: 16.5px;
   }
 
   html[data-font="large"] .favorite-item .favorite-item-meta {

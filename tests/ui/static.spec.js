@@ -2836,6 +2836,117 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('очистка избранного с подтверждением офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'fav-clear-a',
+      address: 'ул. Первая, 1',
+      who: 'Первый избранный',
+    };
+    const addressB = {
+      ...base,
+      id: 'fav-clear-b',
+      address: 'ул. Вторая, 2',
+      who: 'Второй избранный',
+    };
+    const notes = {
+      'fav-clear-a': 'Заметка остаётся',
+      'fav-clear-b': 'Вторая заметка',
+    };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      { rows: [addressA, addressB], favorites: [addressA, addressB], noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#favorites-count')).toHaveText('2');
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    const savedNotes = await page.evaluate(() => localStorage.getItem('sadaka.notes.v1'));
+    const savedAddresses = await page.evaluate(() =>
+      localStorage.getItem('sadaka.localAddresses.v1'),
+    );
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const clearButton = page.locator('#favorites-clear');
+    const confirm = page.locator('#favorites-clear-confirm');
+    await expect(clearButton).toBeVisible();
+    await expect(clearButton).toHaveText('Очистить');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(2);
+
+    await clearButton.click();
+    await expect(confirm).toBeVisible();
+    await expect(page.locator('#favorites-clear-text')).toHaveText(
+      'Удалить все 2 адреса из избранного?',
+    );
+    await expect(confirm.getByRole('button', { name: 'Отмена' })).toBeVisible();
+    await expect(confirm.getByRole('button', { name: 'Удалить все' })).toBeVisible();
+    await expect(favorites.locator('.favorite-item')).toHaveCount(2);
+
+    await confirm.getByRole('button', { name: 'Отмена' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(favorites.locator('.favorite-item')).toHaveCount(2);
+
+    await clearButton.click();
+    await confirm.getByRole('button', { name: 'Удалить все' }).click();
+    await expect(page.locator('#toast')).toHaveText('Избранное очищено');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(0);
+    await expect(favorites.locator('#favorites-empty')).toBeVisible();
+    await expect(confirm).toBeHidden();
+    await expect(page.locator('#favorites-share')).toBeHidden();
+    await expect(clearButton).toBeHidden();
+    await expect(page.locator('#favorites-count')).toBeHidden();
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.favorites.v1'))),
+    ).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.notes.v1'))).toBe(savedNotes);
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.localAddresses.v1'))).toBe(
+      savedAddresses,
+    );
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await page.keyboard.press('Escape');
+    await expect(favorites).toBeHidden();
+    await expect(
+      page.locator('#cards .card').first().getByRole('button', { name: 'В избранное' }),
+    ).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#favorites-open').click();
+    await expect(favorites).toBeVisible();
+    await expect(favorites.locator('#favorites-empty')).toBeVisible();
+    await expect(clearButton).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(favorites).toBeHidden();
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

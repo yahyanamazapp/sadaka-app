@@ -2962,6 +2962,30 @@ function removeFavorite(id) {
   showToast('Удалено из избранного');
 }
 
+function hideFavoritesClearConfirm() {
+  els.favoritesClearConfirm.hidden = true;
+  els.favoritesClearText.textContent = '';
+}
+
+function showFavoritesClearConfirm() {
+  const count = state.favorites.length;
+  if (count === 0) return;
+  els.favoritesClearText.textContent = `Удалить все ${count} ${plural(count, 'адрес', 'адреса', 'адресов')} из избранного?`;
+  els.favoritesClearConfirm.hidden = false;
+}
+
+function clearFavorites() {
+  if (state.favorites.length === 0) return;
+  state.favorites = [];
+  saveFavorites();
+  state.favoritesQuery = '';
+  els.favoritesSearch.value = '';
+  hideFavoritesClearConfirm();
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast('Избранное очищено');
+}
+
 function matchesFavoritesSearch(item, q) {
   if (!q) return true;
   const note = getAddressNote(item.id);
@@ -2975,6 +2999,7 @@ function matchesFavoritesSearch(item, q) {
 function openFavorites() {
   state.favoritesQuery = '';
   els.favoritesSearch.value = '';
+  hideFavoritesClearConfirm();
   renderFavorites();
   openDialog(els.favoritesDialog);
 }
@@ -2995,6 +3020,12 @@ function renderFavorites() {
   const hasMatches = matches.length > 0;
   els.favoritesSearchField.hidden = !hasFavorites;
   els.favoritesShare.hidden = !hasFavorites;
+  els.favoritesClear.hidden = !hasFavorites;
+  if (!hasFavorites) {
+    hideFavoritesClearConfirm();
+  } else if (!els.favoritesClearConfirm.hidden) {
+    showFavoritesClearConfirm();
+  }
   els.favoritesSearchClear.hidden = els.favoritesSearch.value.length === 0;
   els.favoritesList.replaceChildren();
   els.favoritesList.hidden = !hasFavorites || !hasMatches;
@@ -4461,6 +4492,10 @@ function bindEvents() {
   els.favoritesSearchClear.addEventListener('click', () => resetFavoritesSearch());
   els.favoritesSearchReset.addEventListener('click', () => resetFavoritesSearch());
   els.favoritesShare.addEventListener('click', () => handleShareFavorites());
+  els.favoritesClear.addEventListener('click', () => showFavoritesClearConfirm());
+  els.favoritesClearCancel.addEventListener('click', () => hideFavoritesClearConfirm());
+  els.favoritesClearApply.addEventListener('click', () => clearFavorites());
+  els.favoritesDialog.addEventListener('close', () => hideFavoritesClearConfirm());
   els.printOpen.addEventListener('click', () => handlePrint());
   els.refreshOpen.addEventListener('click', () => handleRefresh());
   els.searchScope.addEventListener('change', (event) => {
@@ -4729,6 +4764,11 @@ function cacheElements() {
     'favorites-search',
     'favorites-search-clear',
     'favorites-share',
+    'favorites-clear',
+    'favorites-clear-confirm',
+    'favorites-clear-text',
+    'favorites-clear-cancel',
+    'favorites-clear-apply',
     'favorites-list',
     'favorites-empty',
     'favorites-no-results',

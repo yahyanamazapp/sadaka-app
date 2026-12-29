@@ -586,10 +586,20 @@
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
         </button>
       </label>
-      <button class="button button--outline button--full favorites-share" id="favorites-share" type="button" hidden>
-        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
-        <span>Поделиться избранным</span>
-      </button>
+      <div class="favorites-actions">
+        <button class="button button--outline button--full favorites-share" id="favorites-share" type="button" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
+          <span>Поделиться избранным</span>
+        </button>
+        <button class="text-button favorites-clear" id="favorites-clear" type="button" hidden>Очистить</button>
+      </div>
+      <div class="favorites-confirm" id="favorites-clear-confirm" hidden>
+        <p class="favorites-confirm-text" id="favorites-clear-text" role="status"></p>
+        <div class="favorites-confirm-actions">
+          <button class="button button--ghost button--sm" id="favorites-clear-cancel" type="button">Отмена</button>
+          <button class="button button--sm favorites-clear-apply" id="favorites-clear-apply" type="button">Удалить все</button>
+        </div>
+      </div>
       <div class="favorites-list" id="favorites-list"></div>
       <div class="empty favorites-empty" id="favorites-empty" hidden>
         <svg class="icon empty-icon" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
