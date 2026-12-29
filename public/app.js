@@ -3145,7 +3145,15 @@ function myDataSnapshot() {
   const favorites = state.favorites
     .map((item) => normalizeAddress({ ...item, hidden: false }))
     .filter(Boolean);
-  return { notes: { ...state.notes }, favorites };
+  return {
+    notes: { ...state.notes },
+    favorites,
+    theme: getStoredTheme(),
+    largeFont: getStoredLargeFont(),
+    city: state.city || readSavedCity() || '',
+    sort: activeSortMode(),
+    myCity: state.myCity ? { name: state.myCity.name, lastSeen: state.myCity.lastSeen } : null,
+  };
 }
 
 function myDataFileName() {
@@ -3197,6 +3205,32 @@ function readMyDataFile(file) {
   });
 }
 
+function parseMyDataSettings(data) {
+  const settings = {};
+  if (data.theme === 'light' || data.theme === 'dark' || data.theme === 'system') {
+    settings.theme = data.theme;
+  }
+  if (typeof data.largeFont === 'boolean') settings.largeFont = data.largeFont;
+  if (typeof data.city === 'string' && data.city.trim()) {
+    settings.city = canonicalCityName(data.city.trim().slice(0, 80));
+  }
+  if (SORT_MODES.includes(data.sort)) settings.sort = data.sort;
+  if (data.myCity === null) {
+    settings.myCity = null;
+  } else if (data.myCity && typeof data.myCity === 'object' && !Array.isArray(data.myCity)) {
+    const name =
+      typeof data.myCity.name === 'string' ? data.myCity.name.trim().slice(0, 80) : '';
+    if (name) {
+      const lastSeen = Number(data.myCity.lastSeen);
+      settings.myCity = {
+        name: canonicalCityName(name),
+        lastSeen: Number.isFinite(lastSeen) && lastSeen > 0 ? lastSeen : 0,
+      };
+    }
+  }
+  return settings;
+}
+
 function parseMyDataFile(raw) {
   let data;
   try {
@@ -3222,7 +3256,7 @@ function parseMyDataFile(raw) {
     seen.add(item.id);
     favorites.push({ ...item, hidden: false });
   }
-  return { notes, favorites };
+  return { notes, favorites, settings: parseMyDataSettings(data) };
 }
 
 async function handleMyDataFile(event) {
@@ -3263,6 +3297,40 @@ function applyMyDataImport() {
     saveFavorites();
     showMyDataError('Не удалось сохранить данные на этом устройстве.');
     return;
+  }
+  const settings = imported.settings || {};
+  if (settings.theme) applyTheme(settings.theme, { persist: true });
+  if (typeof settings.largeFont === 'boolean') {
+    applyLargeFont(settings.largeFont, { persist: true });
+  }
+  if (settings.sort) {
+    state.sort = settings.sort;
+    saveSortMode();
+  }
+  if (Object.prototype.hasOwnProperty.call(settings, 'myCity')) {
+    state.myCity = settings.myCity ? { ...settings.myCity } : null;
+    state.pinnedVisitCity = null;
+    state.pinnedNewCount = 0;
+    saveMyCity();
+  }
+  if (settings.city) {
+    const groups = state.addresses ? groupCities(state.addresses) : [];
+    const importedKey = settings.city.toLocaleLowerCase('ru-RU');
+    const group = groups.find((item) => item.name.toLocaleLowerCase('ru-RU') === importedKey);
+    if (group) {
+      state.city = group.name;
+      state.query = '';
+      state.category = 'all';
+      state.notesOnly = false;
+      state.searchScope = 'city';
+      state.newId = null;
+      state.doneOpen = false;
+      els.addressSearch.value = '';
+      syncCategoryChips();
+      syncSearchScope();
+      saveCity(group.name);
+      updateUrl({ city: group.name, address: '', push: false });
+    }
   }
   pendingMyDataImport = null;
   els.myDataConfirm.hidden = true;

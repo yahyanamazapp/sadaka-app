@@ -1596,6 +1596,7 @@ test.describe('Садака — версия для GitHub Pages без обще
       city: localStorage.getItem('sadaka.city'),
       sort: localStorage.getItem('sadaka.sort.v1'),
       largeFont: localStorage.getItem('sadaka.largeFont'),
+      myCity: localStorage.getItem('sadaka.myCity.v1'),
       addresses: JSON.parse(localStorage.getItem('sadaka.localAddresses.v1')).map((item) => item.id),
     }));
 
@@ -1604,6 +1605,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Мои данные' })).toBeVisible();
     await expect(dialog).toContainText('хранятся только на этом устройстве');
+    await expect(dialog.locator('.my-data-hint')).toContainText('сортировку');
     await expect(dialog.locator('#my-data-counts')).toHaveText('Заметок: 1 · В избранном: 2');
     await expect(dialog.locator('#my-data-download')).toHaveText('Скачать файл');
     await expect(dialog.locator('#my-data-upload')).toHaveText('Загрузить файл');
@@ -1631,8 +1633,21 @@ test.describe('Садака — версия для GitHub Pages без обще
     ]);
     expect(download.suggestedFilename()).toMatch(/^sadaka-my-data-\d{4}-\d{2}-\d{2}\.json$/);
     const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
-    expect(Object.keys(exported).sort()).toEqual(['favorites', 'notes']);
+    expect(Object.keys(exported).sort()).toEqual([
+      'city',
+      'favorites',
+      'largeFont',
+      'myCity',
+      'notes',
+      'sort',
+      'theme',
+    ]);
     expect(exported.notes).toEqual(initialNotes);
+    expect(exported.theme).toBe('dark');
+    expect(exported.largeFont).toBe(false);
+    expect(exported.city).toBe('Сунжа');
+    expect(exported.sort).toBe('new');
+    expect(exported.myCity).toBeNull();
     expect(exported.favorites).toHaveLength(2);
     expect(exported.favorites.map((item) => item.id)).toEqual(['local-data-a', 'local-data-b']);
     expect(exported.favorites[0]).toMatchObject({
@@ -1714,12 +1729,59 @@ test.describe('Садака — версия для GitHub Pages без обще
       city: localStorage.getItem('sadaka.city'),
       sort: localStorage.getItem('sadaka.sort.v1'),
       largeFont: localStorage.getItem('sadaka.largeFont'),
+      myCity: localStorage.getItem('sadaka.myCity.v1'),
       addresses: JSON.parse(localStorage.getItem('sadaka.localAddresses.v1')).map((item) => item.id),
     }));
     expect(afterSettings).toEqual(beforeSettings);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('#sort-select')).toHaveValue('new');
     await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+
+    // Загрузка файла с настройками восстанавливает тему, шрифт, город, сортировку и «Мой город»
+    const importedWithSettings = {
+      notes: { 'local-data-c': 'Заметка с настройками' },
+      favorites: [addressC],
+      theme: 'light',
+      largeFont: true,
+      city: 'Назрань',
+      sort: 'urgent',
+      myCity: { name: 'Магас', lastSeen: 1700000000456 },
+    };
+    await openButton.click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#my-data-file').setInputFiles({
+      name: 'sadaka-my-data.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(importedWithSettings)),
+    });
+    await expect(dialog.locator('#my-data-confirm')).toBeVisible();
+    await dialog.locator('#my-data-apply').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Личные данные загружены');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme-pref', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-font', 'large');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#sort-select')).toHaveValue('urgent');
+    expect(new URL(page.url()).searchParams.get('city')).toBe('Назрань');
+    expect(
+      await page.evaluate(() => ({
+        theme: localStorage.getItem('sadaka.theme'),
+        largeFont: localStorage.getItem('sadaka.largeFont'),
+        city: localStorage.getItem('sadaka.city'),
+        sort: localStorage.getItem('sadaka.sort.v1'),
+        myCity: JSON.parse(localStorage.getItem('sadaka.myCity.v1')),
+      })),
+    ).toEqual({
+      theme: 'light',
+      largeFont: '1',
+      city: 'Назрань',
+      sort: 'urgent',
+      myCity: { name: 'Магас', lastSeen: 1700000000456 },
+    });
+    await expect(
+      page.locator('#cards .card', { hasText: 'ул. Данных, 1' }),
+    ).toHaveCount(0);
 
     await context.setOffline(false);
     await expect(page.locator('#offline-bar')).toBeHidden();
