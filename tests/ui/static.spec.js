@@ -1943,6 +1943,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     await dialog.locator('#note-text').fill('Черновик для отправки');
     await expect(dialog.locator('#note-send-message')).toBeHidden();
     await dialog.locator('#note-send').click();
+    await expect(dialog.locator('#note-send-message')).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       'Заметка к адресу: Сунжа, ул. Заметная, 1 — Семья с заметкой\nЧерновик для отправки',
     );
