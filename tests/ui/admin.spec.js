@@ -938,6 +938,35 @@ test.describe('Садака — админ-панель', () => {
     await expect(page.locator('#admin-panel-title')).toHaveText('Посещения');
     await expect(page.locator('.visits-period input[value="7"]')).toBeChecked();
     await expect(chart.locator('.admin-chart-col')).toHaveCount(7);
+
+    const exportButton = page.locator('.admin-visits-export');
+    await expect(exportButton).toBeVisible();
+    await expect(exportButton).toHaveText('Выгрузить CSV');
+    const [visitsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      exportButton.click(),
+    ]);
+    expect(visitsDownload.suggestedFilename()).toMatch(
+      /^sadaka-посещения-\d{4}-\d{2}-\d{2}\.csv$/,
+    );
+    const visitsCsv = fs.readFileSync(await visitsDownload.path(), 'utf8');
+    expect(visitsCsv.charCodeAt(0)).toBe(0xfeff);
+    const visitsLines = visitsCsv.replace(/^\uFEFF/, '').trim().split('\r\n');
+    expect(visitsLines).toEqual([
+      'Дата;Посещения',
+      '24.12.2026;0',
+      '25.12.2026;0',
+      '26.12.2026;0',
+      '27.12.2026;0',
+      '28.12.2026;2',
+      '29.12.2026;3',
+      '30.12.2026;7',
+    ]);
+    await expect(page.locator('.visits-period input[value="7"]')).toBeChecked();
+    await expect(chart.locator('.admin-chart-col')).toHaveCount(7);
+    await expect(page.locator('.admin-stats-total')).toHaveText(
+      'За 7 дней: 12 · в среднем в день: 1,7',
+    );
     expect(rpcCalls.filter((call) => call.name === 'admin_visits')).toHaveLength(1);
 
     const visitCall = rpcCalls.find((call) => call.name === 'admin_visits');
@@ -946,6 +975,22 @@ test.describe('Садака — админ-панель', () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('без посещений кнопка выгрузки CSV скрыта', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await setupAdminMock(page);
+    await login(page);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Посещения' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Посещения');
+    await expect(page.locator('#admin-empty')).toBeVisible();
+    await expect(page.locator('#admin-empty-title')).toHaveText('Посещений пока нет');
+    await expect(page.locator('.admin-visits-export')).toBeHidden();
     expect(errors).toEqual([]);
   });
 

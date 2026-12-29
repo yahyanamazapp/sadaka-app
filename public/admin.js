@@ -1202,7 +1202,18 @@ function buildVisitsView(visits) {
   const chartTitle = document.createElement('h2');
   chartTitle.className = 'admin-stats-title';
   chartTitle.textContent = 'Посещения сайта';
-  chartHead.append(chartTitle, buildVisitsPeriodControl(period));
+  const controls = document.createElement('div');
+  controls.className = 'admin-visits-controls';
+  controls.appendChild(buildVisitsPeriodControl(period));
+  if (days.length > 0) {
+    const exportButton = document.createElement('button');
+    exportButton.className = 'text-button admin-visits-export';
+    exportButton.type = 'button';
+    exportButton.textContent = 'Выгрузить CSV';
+    exportButton.addEventListener('click', () => exportVisitsCsv(days));
+    controls.appendChild(exportButton);
+  }
+  chartHead.append(chartTitle, controls);
   chartCard.appendChild(chartHead);
 
   const chart = document.createElement('div');
@@ -2349,6 +2360,25 @@ function exportCsv() {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   showToast(list.length > 0 ? `Выгружено адресов: ${list.length}` : 'Файл CSV выгружен');
+}
+
+function exportVisitsCsv(days) {
+  const header = ['Дата', 'Посещения'];
+  const rows = days.map((entry) => [formatDateOnly(entry.day), entry.visits]);
+  const csv = `\uFEFF${[header, ...rows]
+    .map((row) => row.map(csvEscape).join(';'))
+    .join('\r\n')}\r\n`;
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `sadaka-посещения-${todayDateString()}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  showToast('Файл CSV выгружен');
 }
 
 /* ---------- Резервная копия ---------- */

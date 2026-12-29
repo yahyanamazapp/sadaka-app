@@ -3067,6 +3067,28 @@ dialog.sheet::backdrop {
   margin-bottom: 0;
 }
 
+.admin-visits-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.admin-visits-export {
+  min-height: 34px;
+  padding: 0 12px;
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+  border-color: var(--line);
+}
+
+.admin-visits-export:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
 .visits-period {
   margin-bottom: 0;
 }
