@@ -2143,4 +2143,101 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('пометка «Моя заметка» в избранном открывает лист заметки и обновляет список', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'fav-note-a',
+      address: 'ул. Заметная, 1',
+      who: 'Семья с заметкой',
+    };
+    const addressB = {
+      ...base,
+      id: 'fav-note-b',
+      address: 'ул. Без заметки, 2',
+      who: 'Семья без заметки',
+    };
+    const notes = { 'fav-note-a': 'Старая заметка' };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      { rows: [addressA, addressB], favorites: [addressA, addressB], noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const favoriteA = favorites.locator('.favorite-item', { hasText: 'ул. Заметная, 1' });
+    const favoriteB = favorites.locator('.favorite-item', { hasText: 'ул. Без заметки, 2' });
+    const noteButtonA = favoriteA.getByRole('button', { name: 'Моя заметка' });
+    await expect(noteButtonA).toBeVisible();
+    await expect(favoriteB.locator('.favorite-item-note')).toHaveCount(0);
+
+    // Кнопка открывает лист заметки поверх избранного
+    await noteButtonA.click();
+    const noteDialog = page.locator('#note-dialog');
+    await expect(noteDialog).toBeVisible();
+    expect(await favorites.evaluate((node) => node.open)).toBe(true);
+    await expect(noteDialog.locator('#note-text')).toHaveValue('Старая заметка');
+    await expect(noteDialog.locator('#note-delete')).toBeEnabled();
+
+    await noteDialog.locator('#note-text').fill('Новая заметка из избранного');
+    await noteDialog.locator('#note-save').click();
+    await expect(noteDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка сохранена');
+    expect(await favorites.evaluate((node) => node.open)).toBe(true);
+    await expect(favoriteA.getByRole('button', { name: 'Моя заметка' })).toBeVisible();
+    await expect(
+      page.locator('#cards .card', { hasText: 'ул. Заметная, 1' }).locator('[data-slot="note-text"]'),
+    ).toHaveText('Новая заметка из избранного');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual({
+      'fav-note-a': 'Новая заметка из избранного',
+    });
+
+    // Удаление заметки из того же листа убирает пометку и блок на карточке
+    await favoriteA.getByRole('button', { name: 'Моя заметка' }).click();
+    await expect(noteDialog).toBeVisible();
+    await expect(noteDialog.locator('#note-text')).toHaveValue('Новая заметка из избранного');
+    await noteDialog.locator('#note-delete').click();
+    await expect(noteDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка удалена');
+    expect(await favorites.evaluate((node) => node.open)).toBe(true);
+    await expect(favoriteA.locator('.favorite-item-note')).toHaveCount(0);
+    await expect(favoriteB.locator('.favorite-item-note')).toHaveCount(0);
+    await expect(
+      page.locator('#cards .card', { hasText: 'ул. Заметная, 1' }).locator('[data-slot="note-row"]'),
+    ).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.notes.v1'))).toBeNull();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
 });

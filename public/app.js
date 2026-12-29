@@ -2953,9 +2953,12 @@ function renderFavorites() {
 
     node.append(head, address);
     if (getAddressNote(item.id)) {
-      const noteMark = document.createElement('p');
+      const noteMark = document.createElement('button');
+      noteMark.type = 'button';
       noteMark.className = 'favorite-item-note';
+      noteMark.title = 'Открыть заметку';
       noteMark.append(createIcon('#i-note', 'icon icon--xs'), document.createTextNode('Моя заметка'));
+      noteMark.addEventListener('click', () => openNoteDialog(item, { keepOthers: true }));
       node.appendChild(noteMark);
     }
     node.append(meta, actions);
@@ -3023,7 +3026,7 @@ function sendCurrentNote() {
   shareNote(state.noteTarget, els.noteText.value);
 }
 
-function openNoteDialog(item) {
+function openNoteDialog(item, { keepOthers = false } = {}) {
   state.noteTarget = item;
   els.noteTarget.replaceChildren();
   const address = document.createElement('span');
@@ -3040,7 +3043,7 @@ function openNoteDialog(item) {
   clearNoteSendMessage();
   updateNoteCounter();
   updateNoteSendVisibility();
-  openDialog(els.noteDialog);
+  openDialog(els.noteDialog, { keepOthers });
 }
 
 function handleNoteInput() {
@@ -3716,9 +3719,11 @@ function allDialogs() {
   ];
 }
 
-function openDialog(dialog) {
-  for (const other of allDialogs()) {
-    if (other !== dialog && other.open) other.close();
+function openDialog(dialog, { keepOthers = false } = {}) {
+  if (!keepOthers) {
+    for (const other of allDialogs()) {
+      if (other !== dialog && other.open) other.close();
+    }
   }
   if (!dialog.open) dialog.showModal();
   document.documentElement.classList.add('modal-open');
