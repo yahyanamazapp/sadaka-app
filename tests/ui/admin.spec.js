@@ -76,6 +76,7 @@ const DEFAULT_REPORTS = [
 async function setupAdminMock(page, options = {}) {
   let rows = (options.rows || DEFAULT_ROWS).map((row) => ({ ...row }));
   let archiveRows = (options.archive || []).map((row) => ({ ...row }));
+  let feedbackRows = (options.feedback || []).map((row) => ({ ...row }));
   const reportsByAddress = new Map(options.reports || DEFAULT_REPORTS);
   const rpcCalls = [];
   const deleted = [];
@@ -132,6 +133,7 @@ async function setupAdminMock(page, options = {}) {
         category: body.p_category,
         description: String(body.p_description || '').trim(),
         contact: String(body.p_contact || '').trim(),
+        needed_until: body.p_needed_until || null,
       });
       return respond(200, true);
     }
@@ -171,6 +173,7 @@ async function setupAdminMock(page, options = {}) {
         help_done: Boolean(archived.help_done),
         hidden: Boolean(archived.hidden),
         confirmed_at: archived.confirmed_at || null,
+        needed_until: archived.needed_until || null,
         created_at: archived.created_at,
       });
       return respond(200, true);
@@ -199,10 +202,79 @@ async function setupAdminMock(page, options = {}) {
         ...row,
         deleted_at: new Date().toISOString(),
         reports,
+        auto_archived: false,
       });
       rows = rows.filter((entry) => entry.id !== body.p_address_id);
       reportsByAddress.delete(body.p_address_id);
       return respond(200, true);
+    }
+    if (pathname.endsWith('/rpc/archive_stale_addresses')) {
+      return respond(200, Number(options.autoArchived) || 0);
+    }
+    if (pathname.endsWith('/rpc/admin_list_feedback')) {
+      const body = JSON.parse(request.postData());
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
+      const items = feedbackRows
+        .slice()
+        .sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'new' ? -1 : 1;
+          return String(b.created_at).localeCompare(String(a.created_at));
+        });
+      return respond(200, items);
+    }
+    if (pathname.endsWith('/rpc/admin_set_feedback_status')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_set_feedback_status', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
+      const row = feedbackRows.find((entry) => entry.id === body.p_feedback_id);
+      if (!row) return respond(200, false);
+      row.status = body.p_status;
+      return respond(200, true);
+    }
+    if (pathname.endsWith('/rpc/admin_delete_feedback')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_delete_feedback', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
+      const before = feedbackRows.length;
+      feedbackRows = feedbackRows.filter((entry) => entry.id !== body.p_feedback_id);
+      return respond(200, feedbackRows.length < before);
+    }
+    if (pathname.endsWith('/rpc/admin_export_backup')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_export_backup', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
+      return respond(
+        200,
+        options.backup || {
+          version: 1,
+          exported_at: new Date().toISOString(),
+          addresses: rows.slice(),
+          archive: archiveRows.slice(),
+        },
+      );
+    }
+    if (pathname.endsWith('/rpc/admin_import_backup')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_import_backup', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, { ok: false, error: 'auth' });
+      return respond(
+        200,
+        options.importResult || { ok: true, addresses_added: 0, archive_added: 0 },
+      );
+    }
+    if (pathname.endsWith('/rpc/admin_stats')) {
+      const body = JSON.parse(request.postData());
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
+      return respond(
+        200,
+        options.stats || {
+          total: 0,
+          waiting: 0,
+          weeks: [],
+          categories: {},
+          cities: [],
+        },
+      );
     }
     if (request.method() === 'GET') return respond(200, rows);
     return respond(404, { message: 'not found' });
@@ -310,6 +382,16 @@ test.describe('Садака — админ-панель', () => {
 
     const { rpcCalls } = await setupAdminMock(page);
 
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmtIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const future = new Date();
+    future.setDate(future.getDate() + 7);
+    const futureIso = fmtIso(future);
+    const futureDisplay = `${pad(future.getDate())}.${pad(future.getMonth() + 1)}.${future.getFullYear()}`;
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    const pastIso = fmtIso(past);
+
     await login(page);
 
     // Редактирование адреса с теми же проверками, что и в форме добавления
@@ -325,14 +407,19 @@ test.describe('Садака — админ-панель', () => {
 
     await editDialog.locator('#edit-address').fill('');
     await editDialog.locator('#edit-description').fill('мало');
+    await editDialog.locator('#edit-needed-until').fill(pastIso);
     await editDialog.locator('#edit-save').click();
     await expect(editDialog.locator('#err-edit-address')).toHaveText('Укажите улицу и дом.');
     await expect(editDialog.locator('#err-edit-description')).toContainText('хотя бы 10 символов');
+    await expect(editDialog.locator('#err-edit-neededUntil')).toHaveText(
+      'Дата должна быть не раньше сегодняшней.',
+    );
     await expect(editDialog).toBeVisible();
 
     await editDialog.locator('#edit-address').fill('ул. Новая, 10');
     await editDialog.locator('#edit-who').fill('Семья из шести человек');
     await editDialog.locator('label.choice', { hasText: 'Лекарства' }).click();
+    await editDialog.locator('#edit-needed-until').fill(futureIso);
     await editDialog.locator('#edit-description').fill('Нужны лекарства на месяц по назначению врача.');
     await expect(editDialog.locator('#edit-desc-counter')).toHaveText('45 / 600');
     await editDialog.locator('#edit-contact').fill('+7 (900) 111-22-33');
@@ -345,6 +432,7 @@ test.describe('Садака — админ-панель', () => {
     await expect(updatedItem).toContainText('Семья из шести человек');
     await expect(updatedItem).toContainText('Лекарства');
     await expect(updatedItem).toContainText('Контакт: +7 (900) 111-22-33');
+    await expect(updatedItem).toContainText(`Нужно до: ${futureDisplay}`);
     const editCall = rpcCalls.find((call) => call.name === 'admin_update_address');
     expect(editCall.body).toMatchObject({
       p_password: ADMIN_PASSWORD,
@@ -355,6 +443,7 @@ test.describe('Садака — админ-панель', () => {
       p_category: 'medicine',
       p_description: 'Нужны лекарства на месяц по назначению врача.',
       p_contact: '+7 (900) 111-22-33',
+      p_needed_until: futureIso,
     });
 
     // Раздел «Жалобы»: список адресов на проверке, причины, комментарии и скрытие
@@ -402,7 +491,7 @@ test.describe('Садака — админ-панель', () => {
     expect(filteredCsv.charCodeAt(0)).toBe(0xfeff);
     const filteredLines = filteredCsv.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(filteredLines[0]).toBe(
-      'Город;Адрес;Кто нуждается;Тип помощи;Описание;Контакт;Помощь оказана;Скрыт;Дата добавления',
+      'Город;Адрес;Кто нуждается;Тип помощи;Описание;Контакт;Помощь оказана;Скрыт;Дата добавления;Нужно до',
     );
     expect(filteredLines).toHaveLength(2);
     expect(filteredLines[1]).toContain('ул. Скрытая, 1');
@@ -418,7 +507,7 @@ test.describe('Садака — админ-панель', () => {
     expect(fullLines).toHaveLength(3);
     const updatedRow = fullLines.find((line) => line.includes('ул. Новая, 10'));
     expect(updatedRow).toBe(
-      'Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026',
+      `Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026;${futureDisplay}`,
     );
 
     expect(errors).toEqual([]);
@@ -487,6 +576,7 @@ test.describe('Садака — админ-панель', () => {
             { device_id: 'dev-1', reason: 'spam', comment: 'Спам', created_at: archivedIso },
             { device_id: 'dev-2', reason: 'other', comment: '', created_at: archivedIso },
           ],
+          auto_archived: true,
         },
       ],
     });
@@ -535,6 +625,9 @@ test.describe('Садака — админ-панель', () => {
     await expect(restoredCandidate.locator('.admin-deleted-meta')).toContainText('Жалоб: 0');
     const seededItem = deletedItems.filter({ hasText: 'ул. Удалённая, 3 · Удалённый адрес' });
     await expect(seededItem.locator('.admin-deleted-meta')).toContainText('Жалоб: 2');
+    await expect(seededItem.locator('.admin-deleted-meta')).toContainText(
+      'Архивирован автоматически',
+    );
 
     // Восстановление возвращает адрес в общий список
     await restoredCandidate.getByRole('button', { name: 'Восстановить' }).click();
@@ -563,6 +656,176 @@ test.describe('Садака — админ-панель', () => {
     await page.locator('#admin-tabs label.segmented-option', { hasText: 'Адреса' }).click();
     await expect(page.locator('#admin-list .admin-item')).toHaveCount(2);
     await expect(page.locator('#admin-list .admin-item', { hasText: 'ул. Старая, 2' })).toHaveCount(1);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('сообщения, сводка и резервная копия', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const startDate = new Date(Date.UTC(2026, 10, 9));
+    const weeks = Array.from({ length: 8 }, (_, index) => {
+      const d = new Date(startDate.getTime() + index * 7 * 86400000);
+      return {
+        start: d.toISOString().slice(0, 10),
+        new: index === 7 ? 2 : 0,
+        confirmed: index === 6 ? 1 : 0,
+        helped: index === 5 ? 1 : 0,
+      };
+    });
+    const { rpcCalls } = await setupAdminMock(page, {
+      feedback: [
+        {
+          id: 'feed-1',
+          message: 'Первое сообщение от посетителя',
+          contact: '+7 900 000-00-01',
+          status: 'new',
+          created_at: '2026-12-20T10:00:00+00:00',
+        },
+        {
+          id: 'feed-2',
+          message: 'Второе сообщение',
+          contact: '',
+          status: 'done',
+          created_at: '2026-12-19T10:00:00+00:00',
+        },
+      ],
+      importResult: { ok: true, addresses_added: 1, archive_added: 1 },
+      stats: {
+        total: 3,
+        waiting: 2,
+        weeks,
+        categories: { food: 2, medicine: 1 },
+        cities: [
+          { city: 'Назрань', count: 2 },
+          { city: 'Сунжа', count: 1 },
+        ],
+      },
+    });
+
+    await login(page);
+    await expect(page.locator('#admin-feedback-count')).toBeVisible();
+    await expect(page.locator('#admin-feedback-count')).toHaveText('1');
+
+    // Раздел «Сообщения»
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Сообщения' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Сообщения');
+    await expect(page.locator('#admin-summary')).toHaveText('2 сообщения · новых: 1');
+    const feedbackItems = page.locator('#admin-list .admin-feedback-item');
+    await expect(feedbackItems).toHaveCount(2);
+    const newItem = feedbackItems.filter({ hasText: 'Первое сообщение от посетителя' });
+    await expect(newItem).toContainText('Новое');
+    await expect(newItem).toContainText('Контакт: +7 900 000-00-01');
+    const doneItem = feedbackItems.filter({ hasText: 'Второе сообщение' });
+    await expect(doneItem).toContainText('Обработано');
+
+    await newItem.getByRole('button', { name: 'Отметить обработанным' }).click();
+    await expect(page.locator('#toast')).toHaveText('Отмечено обработанным');
+    await expect(newItem).toContainText('Обработано');
+    await expect(page.locator('#admin-feedback-count')).toBeHidden();
+    await expect(page.locator('#admin-summary')).toHaveText('2 сообщения · новых: 0');
+
+    await newItem.getByRole('button', { name: 'Вернуть в новые' }).click();
+    await expect(page.locator('#toast')).toHaveText('Возвращено в новые');
+    await expect(page.locator('#admin-feedback-count')).toBeVisible();
+    await expect(page.locator('#admin-feedback-count')).toHaveText('1');
+
+    await doneItem.getByRole('button', { name: 'Удалить' }).click();
+    const dialog = page.locator('#delete-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#delete-dialog-title')).toHaveText('Удалить сообщение?');
+    await expect(dialog.locator('#delete-confirm')).toHaveText('Удалить');
+    await dialog.locator('#delete-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Сообщение удалено');
+    await expect(feedbackItems).toHaveCount(1);
+    const statusCalls = rpcCalls.filter((call) => call.name === 'admin_set_feedback_status');
+    expect(statusCalls.map((call) => call.body.p_status)).toEqual(['done', 'new']);
+
+    // Раздел «Сводка»
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Сводка' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Сводка');
+    await expect(page.locator('#admin-summary')).toHaveText('Всего адресов: 3 · ждут помощи: 2');
+    await expect(page.locator('#admin-toolbar')).toBeHidden();
+    await expect(page.locator('#admin-export')).toBeHidden();
+    await expect(page.locator('#admin-backup')).toBeHidden();
+    await expect(page.locator('.admin-chart-col')).toHaveCount(8);
+    await expect(page.locator('.admin-chart')).toContainText('2');
+    await expect(page.locator('.admin-chart-legend')).toHaveText(
+      'Новые · Подтверждены · Помощь оказана',
+    );
+    await expect(page.locator('.admin-stats-total')).toContainText('За 8 недель: новые 2');
+    const foodRow = page.locator('.admin-stats-list li', { hasText: 'Продукты' });
+    await expect(foodRow).toContainText('2');
+    const cityRow = page.locator('.admin-stats-list li', { hasText: 'Назрань' });
+    await expect(cityRow).toContainText('2');
+
+    // Резервная копия: скачивание и восстановление из файла
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Адреса' }).click();
+    await expect(page.locator('#admin-backup')).toBeVisible();
+    await page.locator('#admin-backup').click();
+    const backupDialog = page.locator('#backup-dialog');
+    await expect(backupDialog).toBeVisible();
+
+    const [backupDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#backup-download').click(),
+    ]);
+    expect(backupDownload.suggestedFilename()).toMatch(/^sadaka-backup-\d{4}-\d{2}-\d{2}\.json$/);
+    const backupJson = JSON.parse(fs.readFileSync(await backupDownload.path(), 'utf8'));
+    expect(backupJson.version).toBe(1);
+    expect(Array.isArray(backupJson.addresses)).toBe(true);
+    expect(Array.isArray(backupJson.archive)).toBe(true);
+
+    const upload = {
+      version: 1,
+      addresses: [
+        {
+          id: '99999999-9999-4999-8999-999999999999',
+          city: 'Магас',
+          address: 'ул. Новая, 1',
+          who: 'Новый',
+          category: 'food',
+          description: 'Импортированный адрес для проверки.',
+          contact: '',
+          created_at: new Date().toISOString(),
+          reports: [],
+        },
+      ],
+      archive: [
+        {
+          id: '88888888-8888-4888-8888-888888888888',
+          city: 'Магас',
+          address: 'ул. Архивная, 2',
+          who: 'Архивный',
+          category: 'other',
+          description: 'Импортированная запись корзины.',
+          contact: '',
+          created_at: new Date().toISOString(),
+          deleted_at: new Date().toISOString(),
+          reports: [],
+        },
+      ],
+    };
+    await page.locator('#backup-file').setInputFiles({
+      name: 'sadaka-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(upload)),
+    });
+    await expect(page.locator('#backup-summary')).toBeVisible();
+    await expect(page.locator('#backup-summary')).toHaveText(
+      'Будет добавлено: 1 адресов, 1 записей корзины.',
+    );
+    await expect(page.locator('#backup-import')).toBeEnabled();
+    await page.locator('#backup-import').click();
+    await expect(backupDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Добавлено: 1 адресов, 1 записей корзины');
+    const importCall = rpcCalls.find((call) => call.name === 'admin_import_backup');
+    expect(importCall.body.p_data.addresses).toHaveLength(1);
+    expect(importCall.body.p_data.archive).toHaveLength(1);
 
     expect(errors).toEqual([]);
   });

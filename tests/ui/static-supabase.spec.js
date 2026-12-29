@@ -77,6 +77,14 @@ function makeSupabaseMock(initialRows, options = {}) {
       row.help_done = false;
       return json(200, { ok: true, confirmed_at: row.confirmed_at });
     }
+    if (pathname.endsWith('/rpc/submit_feedback')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'submit_feedback', body });
+      if (body.p_message === 'too_soon') {
+        return json(200, { ok: false, error: 'too_soon' });
+      }
+      return json(200, { ok: true });
+    }
     if (request.method() === 'POST') {
       const body = JSON.parse(request.postData());
       posted.push(body);
@@ -559,6 +567,112 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     await expect(page.locator('#toast')).toHaveText('Спасибо! Адрес подтверждён');
     await expect(page.locator('#done-block')).toHaveCount(0);
     await expect(page.locator('#cards .card')).not.toHaveClass(/card--done/);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('срок помощи, скорый архив и обратная связь', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const future = new Date();
+    future.setDate(future.getDate() + 10);
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const futureLabel = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      ...(future.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+    }).format(future);
+    const oldCreated = new Date(Date.now() - 50 * 86400000).toISOString();
+    const now = new Date().toISOString();
+    const { rpcCalls } = await mockSupabase(page, [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        city: 'Сунжа',
+        address: 'ул. Будущая, 1',
+        who: 'Семья в Сунже',
+        category: 'food',
+        description: 'Нужны продукты до указанной даты для семьи.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        needed_until: fmt(future),
+        confirmed_at: now,
+        created_at: now,
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        city: 'Назрань',
+        address: 'ул. Просроченная, 2',
+        who: 'Семья в Назрани',
+        category: 'medicine',
+        description: 'Нужны лекарства, срок уже прошёл по дате.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        needed_until: fmt(yesterday),
+        confirmed_at: null,
+        created_at: oldCreated,
+      },
+    ]);
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    const expiredCard = page.locator('#cards .card');
+    await expect(expiredCard).toContainText('Просроченная');
+    await expect(expiredCard.locator('[data-slot="expired-badge"]')).toBeVisible();
+    await expect(expiredCard.locator('[data-slot="expired-badge"]')).toHaveText('Срок истёк');
+    await expect(expiredCard.locator('[data-slot="soon-badge"]')).toBeVisible();
+    await expect(expiredCard.locator('[data-slot="soon-badge"]')).toHaveText(
+      'Скоро в архив — подтвердите адрес',
+    );
+
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await cityDialog.locator('#city-search-sheet').fill('сунжа');
+    await cityDialog.locator('.city-row').click();
+    await expect(cityDialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    const freshCard = page.locator('#cards .card');
+    await expect(freshCard).toContainText('Будущая');
+    await expect(freshCard.locator('[data-slot="needed"]')).toHaveText(`Нужно до ${futureLabel}`);
+    await expect(freshCard.locator('[data-slot="expired-badge"]')).toBeHidden();
+    await expect(freshCard.locator('[data-slot="soon-badge"]')).toBeHidden();
+
+    // Обратная связь: кнопка в подвале и лист отправки
+    await expect(page.locator('#feedback-open')).toBeVisible();
+    await page.locator('#feedback-open').click();
+    const feedbackDialog = page.locator('#feedback-dialog');
+    await expect(feedbackDialog).toBeVisible();
+    await feedbackDialog.locator('#feedback-submit').click();
+    await expect(feedbackDialog.locator('#err-feedback-message')).toHaveText('Напишите сообщение.');
+    await feedbackDialog.locator('#feedback-message').fill('На сайте всё работает, спасибо!');
+    await feedbackDialog.locator('#feedback-contact').fill('+7 900 000-00-11');
+    await feedbackDialog.locator('#feedback-submit').click();
+    await expect(feedbackDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Сообщение отправлено');
+    const call = rpcCalls.find((entry) => entry.name === 'submit_feedback');
+    expect(call.body).toMatchObject({
+      p_message: 'На сайте всё работает, спасибо!',
+      p_contact: '+7 900 000-00-11',
+      p_website: '',
+    });
+    expect(call.body.p_device_id.length).toBeGreaterThanOrEqual(8);
+
+    await page.locator('#feedback-open').click();
+    await expect(feedbackDialog).toBeVisible();
+    await feedbackDialog.locator('#feedback-message').fill('too_soon');
+    await feedbackDialog.locator('#feedback-submit').click();
+    await expect(feedbackDialog.locator('#feedback-error')).toContainText(
+      'уже отправляли сообщение недавно',
+    );
 
     expect(errors).toEqual([]);
   });

@@ -33,7 +33,17 @@ const THEME_COLORS = Object.freeze({
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STALE_AFTER_MS = 30 * DAY_MS;
+const SOON_ARCHIVE_AFTER_MS = 45 * DAY_MS;
 const CONFIRM_DATE_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+const NEEDED_SHORT_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+});
+const NEEDED_FULL_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric',
   month: 'long',
   year: 'numeric',
@@ -72,6 +82,7 @@ const FIELD_INPUTS = Object.freeze({
   address: ['add-address'],
   who: ['add-who'],
   category: [],
+  neededUntil: ['add-needed-until'],
   description: ['add-description'],
   contact: ['add-contact'],
   consent: [],
@@ -82,6 +93,7 @@ const FIELD_ORDER = Object.freeze([
   'address',
   'who',
   'category',
+  'neededUntil',
   'description',
   'contact',
   'consent',
@@ -165,6 +177,7 @@ function normalizeAddress(raw) {
     isDemo: Boolean(raw.isDemo),
     helpDone: Boolean(raw.helpDone),
     hidden: Boolean(raw.hidden),
+    neededUntil: typeof raw.neededUntil === 'string' ? raw.neededUntil : '',
     confirmedAt: typeof raw.confirmedAt === 'string' ? raw.confirmedAt : '',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
   };
@@ -460,6 +473,51 @@ function isStaleAddress(item) {
   const time = new Date(reference).getTime();
   if (Number.isNaN(time)) return false;
   return Date.now() - time > STALE_AFTER_MS;
+}
+
+function todayDateString() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate(),
+  ).padStart(2, '0')}`;
+}
+
+function parseDateOnly(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null;
+  }
+  return date;
+}
+
+function formatNeededUntil(value) {
+  const date = parseDateOnly(value);
+  if (!date) return '';
+  return date.getFullYear() === new Date().getFullYear()
+    ? NEEDED_SHORT_FORMATTER.format(date)
+    : NEEDED_FULL_FORMATTER.format(date);
+}
+
+function isNeededUntilExpired(item) {
+  const date = parseDateOnly(item.neededUntil);
+  if (!date) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return date.getTime() < today.getTime();
+}
+
+function isSoonArchive(item) {
+  if (item.helpDone) return false;
+  const reference = item.confirmedAt || item.createdAt;
+  if (!reference) return false;
+  const time = new Date(reference).getTime();
+  if (Number.isNaN(time)) return false;
+  return Date.now() - time >= SOON_ARCHIVE_AFTER_MS;
 }
 
 function formatConfirmedText(item) {
@@ -796,6 +854,7 @@ function mapSupabaseAddress(row) {
     isDemo: Boolean(row.is_demo),
     helpDone: Boolean(row.help_done),
     hidden: Boolean(row.hidden),
+    neededUntil: typeof row.needed_until === 'string' ? row.needed_until : '',
     confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
     createdAt: row.created_at,
   });
@@ -945,6 +1004,7 @@ function render() {
   els.citiesTotal.setAttribute('aria-label', 'Населённых пунктов');
   renderFavoritesCount();
   renderSummary();
+  els.feedbackOpen.hidden = !isSharedBackend();
 
   renderStorageNote();
   renderCityLists(groups);
@@ -1499,19 +1559,31 @@ function buildCard(item) {
     slot('confirm').disabled = true;
   }
 
-  if (shared) {
-    slot('stale-badge').hidden = !isStaleAddress(item);
-    const confirmedText = formatConfirmedText(item);
-    if (confirmedText) {
-      slot('confirmed-row').hidden = false;
-      slot('confirmed').textContent = confirmedText;
+    if (shared) {
+      slot('stale-badge').hidden = !isStaleAddress(item);
+      slot('soon-badge').hidden = !isSoonArchive(item);
+      const confirmedText = formatConfirmedText(item);
+      if (confirmedText) {
+        slot('confirmed-row').hidden = false;
+        slot('confirmed').textContent = confirmedText;
+      } else {
+        slot('confirmed-row').hidden = true;
+      }
     } else {
+      slot('stale-badge').hidden = true;
+      slot('soon-badge').hidden = true;
       slot('confirmed-row').hidden = true;
     }
-  } else {
-    slot('stale-badge').hidden = true;
-    slot('confirmed-row').hidden = true;
-  }
+
+    const neededText = formatNeededUntil(item.neededUntil);
+    if (neededText) {
+      slot('needed-row').hidden = false;
+      slot('needed').textContent = `Нужно до ${neededText}`;
+      slot('expired-badge').hidden = !isNeededUntilExpired(item);
+    } else {
+      slot('needed-row').hidden = true;
+      slot('expired-badge').hidden = true;
+    }
 
   if (state.searchScope === 'all') {
     slot('city-row').hidden = false;
@@ -1884,6 +1956,139 @@ async function submitReport(event) {
   }
 }
 
+/* ---------- Обратная связь ---------- */
+
+function updateFeedbackCounter() {
+  els.feedbackCounter.textContent = `${els.feedbackMessage.value.length} / 1000`;
+}
+
+function clearFeedbackErrors() {
+  els.feedbackError.textContent = '';
+  els.feedbackError.hidden = true;
+  for (const [input, errorEl] of [
+    [els.feedbackMessage, els.errFeedbackMessage],
+    [els.feedbackContact, els.errFeedbackContact],
+  ]) {
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+    input.removeAttribute('aria-invalid');
+    errorEl.closest('.form-field')?.classList.remove('has-error');
+  }
+}
+
+function showFeedbackFieldError(input, errorEl, message) {
+  errorEl.textContent = message;
+  errorEl.hidden = false;
+  input.setAttribute('aria-invalid', 'true');
+  errorEl.closest('.form-field')?.classList.add('has-error');
+}
+
+function setFeedbackError(message) {
+  els.feedbackError.textContent = message;
+  els.feedbackError.hidden = !message;
+}
+
+function setFeedbackBusy(busy) {
+  els.feedbackSubmit.disabled = busy;
+  els.feedbackSubmit.textContent = busy ? 'Отправляем…' : 'Отправить сообщение';
+  els.feedbackForm.setAttribute('aria-busy', busy ? 'true' : 'false');
+}
+
+function handleFeedbackInput(event) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.id === 'feedback-message') {
+    updateFeedbackCounter();
+    els.errFeedbackMessage.textContent = '';
+    els.errFeedbackMessage.hidden = true;
+    target.removeAttribute('aria-invalid');
+    els.errFeedbackMessage.closest('.form-field')?.classList.remove('has-error');
+  } else if (target.id === 'feedback-contact') {
+    els.errFeedbackContact.textContent = '';
+    els.errFeedbackContact.hidden = true;
+    target.removeAttribute('aria-invalid');
+    els.errFeedbackContact.closest('.form-field')?.classList.remove('has-error');
+  }
+}
+
+function openFeedbackDialog() {
+  if (state.offline) {
+    showToast('Нет соединения — сообщение недоступно.');
+    return;
+  }
+  if (!isSharedBackend()) return;
+  els.feedbackForm.reset();
+  clearFeedbackErrors();
+  updateFeedbackCounter();
+  setFeedbackBusy(false);
+  openDialog(els.feedbackDialog);
+  els.feedbackMessage.focus({ preventScroll: true });
+}
+
+async function submitFeedback(event) {
+  event.preventDefault();
+  if (els.feedbackSubmit.disabled) return;
+  clearFeedbackErrors();
+  if (state.offline) {
+    setFeedbackError('Нет соединения — сообщение недоступно без интернета.');
+    return;
+  }
+
+  const message = els.feedbackMessage.value.trim();
+  const contact = els.feedbackContact.value.trim();
+  let hasErrors = false;
+  if (!message) {
+    showFeedbackFieldError(els.feedbackMessage, els.errFeedbackMessage, 'Напишите сообщение.');
+    hasErrors = true;
+  } else if (message.length > 1000) {
+    showFeedbackFieldError(
+      els.feedbackMessage,
+      els.errFeedbackMessage,
+      'Сообщение слишком длинное (до 1000 символов).',
+    );
+    hasErrors = true;
+  }
+  if (contact.length > 120) {
+    showFeedbackFieldError(
+      els.feedbackContact,
+      els.errFeedbackContact,
+      'Контакт слишком длинный (до 120 символов).',
+    );
+    hasErrors = true;
+  }
+  if (hasErrors) {
+    if (!message) els.feedbackMessage.focus({ preventScroll: true });
+    return;
+  }
+
+  setFeedbackBusy(true);
+  try {
+    const result = await callSupabaseRpc('submit_feedback', {
+      p_message: message,
+      p_contact: contact,
+      p_device_id: getDeviceId(),
+      p_website: els.feedbackWebsite.value,
+    });
+    if (result && result.ok === true) {
+      closeDialog(els.feedbackDialog);
+      els.feedbackForm.reset();
+      updateFeedbackCounter();
+      showToast('Сообщение отправлено');
+      return;
+    }
+    if (result && result.error === 'too_soon') {
+      setFeedbackError('Вы уже отправляли сообщение недавно. Попробуйте ещё раз через минуту.');
+      return;
+    }
+    setFeedbackError('Не удалось отправить сообщение. Попробуйте ещё раз.');
+  } catch (error) {
+    console.error('Не удалось отправить сообщение:', error);
+    setFeedbackError('Не удалось связаться с общей базой. Попробуйте ещё раз.');
+  } finally {
+    setFeedbackBusy(false);
+  }
+}
+
 /* ---------- Печать ---------- */
 
 function buildPrintView() {
@@ -1944,6 +2149,16 @@ function buildPrintView() {
     description.textContent = item.description;
 
     card.append(title, category, address, description);
+
+    const neededText = formatNeededUntil(item.neededUntil);
+    if (neededText) {
+      const needed = document.createElement('p');
+      needed.className = 'print-needed';
+      needed.textContent = `Нужно до ${neededText}${
+        isNeededUntilExpired(item) ? ' — срок истёк' : ''
+      }`;
+      card.appendChild(needed);
+    }
 
     if (item.contact) {
       const contact = document.createElement('p');
@@ -2056,6 +2271,7 @@ function allDialogs() {
     els.themeDialog,
     els.favoritesDialog,
     els.reportDialog,
+    els.feedbackDialog,
     els.addDialog,
   ];
 }
@@ -2156,6 +2372,7 @@ function openAddDialog({ newCity = '' } = {}) {
   clearAllErrors();
   hideFormError();
   hideDuplicateNotice();
+  els.addNeededUntil.min = todayDateString();
   updateDescCounter();
   setSubmitting(false);
   populateCitySelect(groups);
@@ -2247,6 +2464,7 @@ function readForm() {
     address: els.addAddress.value.trim(),
     who: els.addWho.value.trim(),
     category: checkedCategory ? checkedCategory.value : '',
+    neededUntil: els.addNeededUntil.value.trim(),
     description: els.addDescription.value.trim(),
     contact: els.addContact.value.trim(),
     consent: els.addConsent.checked,
@@ -2286,6 +2504,19 @@ function validateForm(data) {
     errors.category = 'Выберите, что нужно.';
   }
 
+  if (data.neededUntil) {
+    const date = parseDateOnly(data.neededUntil);
+    if (!date) {
+      errors.neededUntil = 'Укажите корректную дату.';
+    } else {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (date.getTime() < today.getTime()) {
+        errors.neededUntil = 'Дата должна быть не раньше сегодняшней.';
+      }
+    }
+  }
+
   if (!data.description) {
     errors.description = 'Добавьте описание.';
   } else if (data.description.length < 10) {
@@ -2319,6 +2550,7 @@ function focusField(field) {
     element = {
       address: els.addAddress,
       who: els.addWho,
+      neededUntil: els.addNeededUntil,
       description: els.addDescription,
       contact: els.addContact,
     }[field];
@@ -2374,6 +2606,7 @@ async function submitStaticAddress(data) {
       category: data.category,
       description: data.description,
       contact: data.contact,
+      neededUntil: data.neededUntil,
       isDemo: false,
       createdAt: new Date().toISOString(),
     };
@@ -2409,6 +2642,7 @@ async function submitSupabaseAddress(data) {
         category: data.category,
         description: data.description,
         contact: data.contact,
+        needed_until: data.neededUntil || null,
       }),
     });
 
@@ -2562,6 +2796,7 @@ function renderOfflineState() {
   els.offlineBar.hidden = !offline;
   els.addOpen.disabled = offline;
   els.addOpen.title = offline ? 'Добавление адресов недоступно без интернета' : '';
+  els.feedbackOpen.disabled = offline;
   document.querySelectorAll('[data-footer-add]').forEach((button) => {
     button.disabled = offline;
   });
@@ -2613,6 +2848,9 @@ function bindEvents() {
     els.errReportReason.textContent = '';
     els.errReportReason.hidden = true;
   });
+  els.feedbackOpen.addEventListener('click', () => openFeedbackDialog());
+  els.feedbackForm.addEventListener('submit', submitFeedback);
+  els.feedbackForm.addEventListener('input', handleFeedbackInput);
   window.addEventListener('afterprint', () => els.printView.replaceChildren());
   window.addEventListener('offline', () => {
     state.offline = true;
@@ -2711,6 +2949,7 @@ function bindEvents() {
     else if (target.id === 'add-who') clearFieldError('who');
     else if (target.id === 'add-description') clearFieldError('description');
     else if (target.id === 'add-contact') clearFieldError('contact');
+    else if (target.id === 'add-needed-until') clearFieldError('neededUntil');
   };
   els.addForm.addEventListener('input', onFormChange);
   els.addForm.addEventListener('change', (event) => {
@@ -2780,6 +3019,17 @@ function cacheElements() {
     'report-error',
     'report-submit',
     'err-report-reason',
+    'feedback-open',
+    'feedback-dialog',
+    'feedback-form',
+    'feedback-message',
+    'feedback-contact',
+    'feedback-website',
+    'feedback-counter',
+    'feedback-error',
+    'feedback-submit',
+    'err-feedback-message',
+    'err-feedback-contact',
     'print-open',
     'print-view',
     'route-dialog',
@@ -2800,6 +3050,7 @@ function cacheElements() {
     'add-city-new',
     'add-address',
     'add-who',
+    'add-needed-until',
     'add-description',
     'desc-counter',
     'add-contact',

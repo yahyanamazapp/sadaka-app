@@ -45,6 +45,14 @@ const state = {
   archiveLoaded: false,
   archiveLoading: false,
   archiveError: false,
+  feedback: null,
+  feedbackLoaded: false,
+  feedbackLoading: false,
+  feedbackError: false,
+  stats: null,
+  statsLoading: false,
+  statsError: false,
+  backupData: null,
   onlyStale: false,
   tab: 'addresses',
   query: '',
@@ -53,6 +61,7 @@ const state = {
 };
 
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+const SOON_ARCHIVE_AFTER_MS = 45 * 24 * 60 * 60 * 1000;
 
 const els = {};
 
@@ -124,6 +133,38 @@ function isStaleAddress(item) {
   return Date.now() - time > STALE_AFTER_MS;
 }
 
+function formatDateOnly(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return '';
+  return `${match[3]}.${match[2]}.${match[1]}`;
+}
+
+function todayDateString() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate(),
+  ).padStart(2, '0')}`;
+}
+
+function isNeededExpired(item) {
+  const value = typeof item.neededUntil === 'string' ? item.neededUntil : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return value < todayDateString();
+}
+
+function isSoonArchive(item) {
+  if (item.helpDone) return false;
+  const reference = item.confirmedAt || item.createdAt;
+  if (!reference) return false;
+  const time = new Date(reference).getTime();
+  if (Number.isNaN(time)) return false;
+  return Date.now() - time >= SOON_ARCHIVE_AFTER_MS;
+}
+
+function countMessages(n) {
+  return `${n} ${plural(n, 'сообщение', 'сообщения', 'сообщений')}`;
+}
+
 function mapRow(row) {
   if (!row || typeof row !== 'object' || typeof row.id !== 'string') return null;
   return {
@@ -137,6 +178,7 @@ function mapRow(row) {
     isDemo: Boolean(row.is_demo),
     helpDone: Boolean(row.help_done),
     hidden: Boolean(row.hidden),
+    neededUntil: typeof row.needed_until === 'string' ? row.needed_until : '',
     confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
     createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
@@ -147,6 +189,7 @@ function mapArchiveRow(row) {
   if (!base) return null;
   return {
     ...base,
+    autoArchived: Boolean(row.auto_archived),
     deletedAt: typeof row.deleted_at === 'string' ? row.deleted_at : '',
   };
 }
@@ -237,7 +280,21 @@ async function enterPanel() {
   showView('panel');
   els.password.value = '';
   showLoginError('');
+  updateFeedbackCount();
+  await runAutoArchive();
   await loadAddresses();
+  loadFeedback({ background: true });
+}
+
+async function runAutoArchive() {
+  try {
+    const archived = await callRpc('archive_stale_addresses', {});
+    if (typeof archived === 'number' && archived > 0) {
+      showToast(`В архив автоматически перенесено: ${archived}`);
+    }
+  } catch (error) {
+    console.warn('Не удалось выполнить автоархивацию:', error);
+  }
 }
 
 function resetTab() {
@@ -250,16 +307,26 @@ function resetTab() {
   state.archiveLoaded = false;
   state.archiveLoading = false;
   state.archiveError = false;
+  state.feedback = null;
+  state.feedbackLoaded = false;
+  state.feedbackLoading = false;
+  state.feedbackError = false;
+  state.stats = null;
+  state.statsLoading = false;
+  state.statsError = false;
+  state.backupData = null;
   state.onlyStale = false;
   const radio = els.tabs.querySelector('input[name="adminTab"][value="addresses"]');
   if (radio) radio.checked = true;
   els.toolbar.hidden = false;
   els.exportButton.hidden = false;
+  els.backupButton.hidden = false;
   els.staleFilter.hidden = false;
   els.staleFilter.setAttribute('aria-pressed', 'false');
-  els.list.classList.remove('admin-list--reports');
+  els.list.className = 'admin-list';
   els.title.textContent = 'Адреса';
   els.resultsInfo.hidden = true;
+  updateFeedbackCount();
 }
 
 function leavePanel(message) {
@@ -281,6 +348,8 @@ function leavePanel(message) {
 function loadCurrent() {
   if (state.tab === 'reports') loadReports();
   else if (state.tab === 'deleted') loadArchive();
+  else if (state.tab === 'feedback') loadFeedback();
+  else if (state.tab === 'stats') loadStats();
   else loadAddresses();
 }
 
@@ -373,17 +442,31 @@ async function loadArchive() {
 }
 
 function setTab(tab) {
-  if (tab !== 'addresses' && tab !== 'reports' && tab !== 'deleted') return;
+  if (!['addresses', 'reports', 'deleted', 'feedback', 'stats'].includes(tab)) return;
   state.tab = tab;
   const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
   if (radio) radio.checked = true;
   const addressesTab = tab === 'addresses';
   els.toolbar.hidden = !addressesTab;
   els.exportButton.hidden = !addressesTab;
+  els.backupButton.hidden = !addressesTab;
   els.staleFilter.hidden = !addressesTab;
-  els.list.classList.toggle('admin-list--reports', !addressesTab);
+  els.list.className =
+    tab === 'addresses'
+      ? 'admin-list'
+      : tab === 'stats'
+        ? 'admin-list admin-stats'
+        : 'admin-list admin-list--reports';
   els.title.textContent =
-    tab === 'reports' ? 'Жалобы' : tab === 'deleted' ? 'Удалённые' : 'Адреса';
+    tab === 'reports'
+      ? 'Жалобы'
+      : tab === 'deleted'
+        ? 'Удалённые'
+        : tab === 'feedback'
+          ? 'Сообщения'
+          : tab === 'stats'
+            ? 'Сводка'
+            : 'Адреса';
   els.resultsInfo.hidden = true;
   if (tab === 'reports' && !state.reportsLoaded) {
     loadReports();
@@ -391,6 +474,14 @@ function setTab(tab) {
   }
   if (tab === 'deleted' && !state.archiveLoaded) {
     loadArchive();
+    return;
+  }
+  if (tab === 'feedback' && !state.feedbackLoaded) {
+    loadFeedback();
+    return;
+  }
+  if (tab === 'stats' && !state.stats) {
+    loadStats();
     return;
   }
   renderPanel();
@@ -423,6 +514,8 @@ function filteredAddresses() {
 function renderPanel() {
   if (state.tab === 'reports') renderReports();
   else if (state.tab === 'deleted') renderDeleted();
+  else if (state.tab === 'feedback') renderFeedback();
+  else if (state.tab === 'stats') renderStats();
   else renderAddresses();
 }
 
@@ -554,6 +647,385 @@ function renderDeleted() {
   els.list.appendChild(fragment);
 }
 
+function updateFeedbackCount() {
+  const items = Array.isArray(state.feedback) ? state.feedback : [];
+  const newCount = items.filter((item) => item.status === 'new').length;
+  els.feedbackCount.hidden = newCount === 0;
+  els.feedbackCount.textContent = newCount > 0 ? String(newCount) : '';
+}
+
+function mapFeedbackRow(row) {
+  if (!row || typeof row !== 'object' || typeof row.id !== 'string') return null;
+  return {
+    id: row.id,
+    message: String(row.message || '').trim(),
+    contact: String(row.contact || '').trim(),
+    status: row.status === 'done' ? 'done' : 'new',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+  };
+}
+
+async function loadFeedback({ background = false } = {}) {
+  state.feedbackLoading = true;
+  state.feedbackError = false;
+  if (!background && state.tab === 'feedback') {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    els.emptyAction.hidden = true;
+    els.resultsInfo.hidden = true;
+  }
+  try {
+    const result = await callRpc('admin_list_feedback', { p_password: state.password });
+    if (result === null) {
+      state.feedbackLoading = false;
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!Array.isArray(result)) throw new Error('Неожиданный ответ общей базы');
+    state.feedback = result
+      .map(mapFeedbackRow)
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'new' ? -1 : 1;
+        return String(b.createdAt).localeCompare(String(a.createdAt));
+      });
+    state.feedbackLoaded = true;
+    state.feedbackError = false;
+    state.feedbackLoading = false;
+    updateFeedbackCount();
+    if (state.tab === 'feedback') renderPanel();
+  } catch (error) {
+    state.feedbackLoading = false;
+    state.feedbackError = true;
+    if (background) {
+      console.warn('Не удалось загрузить сообщения:', error);
+      return;
+    }
+    console.error('Не удалось загрузить сообщения:', error);
+    if (state.tab === 'feedback') renderPanel();
+  }
+}
+
+function renderFeedback() {
+  if (state.feedbackLoading) {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    return;
+  }
+
+  if (state.feedbackError || !Array.isArray(state.feedback)) {
+    els.summary.textContent = '';
+    els.list.replaceChildren();
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Не удалось загрузить сообщения';
+    els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
+
+  const items = state.feedback;
+  const newCount = items.filter((item) => item.status === 'new').length;
+  els.summary.textContent =
+    items.length === 0
+      ? 'Сообщений нет'
+      : `${countMessages(items.length)} · новых: ${newCount}`;
+  els.list.replaceChildren();
+
+  if (items.length === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Сообщений нет';
+    els.emptyText.textContent = 'Когда посетители напишут администратору, сообщения появятся здесь.';
+    els.emptyAction.hidden = true;
+    els.empty.hidden = false;
+    return;
+  }
+
+  els.empty.hidden = true;
+  els.list.hidden = false;
+  const fragment = document.createDocumentFragment();
+  for (const item of items) fragment.appendChild(buildFeedbackItem(item));
+  els.list.appendChild(fragment);
+}
+
+function buildFeedbackItem(item) {
+  const article = document.createElement('article');
+  article.className = 'admin-item admin-feedback-item';
+  article.dataset.id = item.id;
+
+  const top = document.createElement('div');
+  top.className = 'admin-item-flags';
+  const status = document.createElement('span');
+  status.className = item.status === 'new' ? 'admin-flag admin-flag--new' : 'admin-flag';
+  status.textContent = item.status === 'new' ? 'Новое' : 'Обработано';
+  top.appendChild(status);
+  const date = formatDate(item.createdAt);
+  if (date) {
+    const dateEl = document.createElement('span');
+    dateEl.className = 'admin-date';
+    dateEl.textContent = date;
+    top.appendChild(dateEl);
+  }
+  article.appendChild(top);
+
+  const message = document.createElement('p');
+  message.className = 'admin-feedback-message';
+  message.textContent = item.message;
+  article.appendChild(message);
+
+  if (item.contact) {
+    const contact = document.createElement('p');
+    contact.className = 'admin-item-address';
+    contact.textContent = `Контакт: ${item.contact}`;
+    article.appendChild(contact);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'admin-item-actions';
+  actions.appendChild(
+    makeButton(
+      item.status === 'new' ? 'Отметить обработанным' : 'Вернуть в новые',
+      'button button--outline button--sm',
+      () => toggleFeedbackStatus(item),
+    ),
+  );
+  actions.appendChild(
+    makeButton('Удалить', 'button button--outline button--sm admin-delete', () => askDeleteFeedback(item)),
+  );
+  article.appendChild(actions);
+
+  return article;
+}
+
+async function toggleFeedbackStatus(item) {
+  const next = item.status === 'new' ? 'done' : 'new';
+  try {
+    const result = await callRpc('admin_set_feedback_status', {
+      p_password: state.password,
+      p_feedback_id: item.id,
+      p_status: next,
+    });
+    if (result !== true) {
+      const stillValid = await callRpc('admin_check_password', { p_password: state.password });
+      if (stillValid !== true) {
+        leavePanel('Сессия устарела — войдите заново.');
+        return;
+      }
+      showToast('Не удалось изменить статус сообщения. Попробуйте ещё раз.');
+      return;
+    }
+    item.status = next;
+    renderPanel();
+    updateFeedbackCount();
+    showToast(next === 'done' ? 'Отмечено обработанным' : 'Возвращено в новые');
+  } catch (error) {
+    console.error('Не удалось изменить статус сообщения:', error);
+    showToast('Не удалось изменить статус сообщения. Попробуйте ещё раз.');
+  }
+}
+
+function askDeleteFeedback(item) {
+  state.pendingDelete = { item, kind: 'feedback' };
+  els.deleteTitle.textContent = 'Удалить сообщение?';
+  const preview = item.message.length > 120 ? `${item.message.slice(0, 120)}…` : item.message;
+  els.deleteAddress.textContent = preview;
+  els.deleteConfirm.textContent = 'Удалить';
+  els.deleteHint.textContent = 'Сообщение будет удалено навсегда.';
+  openDialog(els.deleteDialog);
+  els.deleteConfirm.focus({ preventScroll: true });
+}
+
+/* ---------- Сводка ---------- */
+
+async function loadStats() {
+  state.statsLoading = true;
+  state.statsError = false;
+  els.summary.textContent = 'Загрузка…';
+  els.list.replaceChildren();
+  els.list.hidden = false;
+  els.empty.hidden = true;
+  els.emptyAction.hidden = true;
+  els.resultsInfo.hidden = true;
+  try {
+    const result = await callRpc('admin_stats', { p_password: state.password });
+    if (result === null) {
+      state.statsLoading = false;
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!result || typeof result !== 'object') throw new Error('Неожиданный ответ общей базы');
+    state.stats = result;
+    state.statsLoading = false;
+    state.statsError = false;
+    if (state.tab === 'stats') renderPanel();
+  } catch (error) {
+    console.error('Не удалось загрузить сводку:', error);
+    state.statsLoading = false;
+    state.statsError = true;
+    if (state.tab === 'stats') renderPanel();
+  }
+}
+
+function renderStats() {
+  if (state.statsLoading) {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    return;
+  }
+
+  if (state.statsError || !state.stats) {
+    els.summary.textContent = '';
+    els.list.replaceChildren();
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Не удалось загрузить сводку';
+    els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
+
+  const stats = state.stats;
+  const total = Number(stats.total) || 0;
+  const waiting = Number(stats.waiting) || 0;
+  els.summary.textContent = `Всего адресов: ${total} · ждут помощи: ${waiting}`;
+  els.list.replaceChildren();
+
+  if (total === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Пока нет данных для сводки';
+    els.emptyText.textContent = 'Когда на сайте появятся адреса, здесь появится график.';
+    els.emptyAction.hidden = true;
+    els.empty.hidden = false;
+    return;
+  }
+
+  els.empty.hidden = true;
+  els.list.hidden = false;
+  els.list.appendChild(buildStatsView(stats));
+}
+
+function buildStatsView(stats) {
+  const container = document.createElement('div');
+  container.className = 'admin-stats-grid';
+
+  const weeks = (Array.isArray(stats.weeks) ? stats.weeks : []).slice(-8);
+  const maxNew = Math.max(1, ...weeks.map((week) => Number(week.new) || 0));
+
+  const chartCard = document.createElement('section');
+  chartCard.className = 'admin-stats-card';
+  const chartTitle = document.createElement('h2');
+  chartTitle.className = 'admin-stats-title';
+  chartTitle.textContent = 'Новые адреса по неделям';
+  chartCard.appendChild(chartTitle);
+
+  const chart = document.createElement('div');
+  chart.className = 'admin-chart';
+  chart.setAttribute('role', 'img');
+  chart.setAttribute('aria-label', 'График новых адресов за последние 8 недель');
+
+  let totalNew = 0;
+  let totalConfirmed = 0;
+  let totalHelped = 0;
+  for (const week of weeks) {
+    const newCount = Number(week.new) || 0;
+    const confirmed = Number(week.confirmed) || 0;
+    const helped = Number(week.helped) || 0;
+    totalNew += newCount;
+    totalConfirmed += confirmed;
+    totalHelped += helped;
+
+    const col = document.createElement('div');
+    col.className = 'admin-chart-col';
+    const label = `${formatDateOnly(week.start)} · Новые: ${newCount} · Подтверждены: ${confirmed} · Помощь оказана: ${helped}`;
+    col.title = label;
+    col.setAttribute('aria-label', label);
+
+    const value = document.createElement('span');
+    value.className = 'admin-chart-value';
+    value.textContent = String(newCount);
+
+    const barWrap = document.createElement('div');
+    barWrap.className = 'admin-chart-bar-wrap';
+    const bar = document.createElement('div');
+    bar.className = 'admin-chart-bar';
+    bar.style.height = `${Math.max(4, Math.round((newCount / maxNew) * 100))}%`;
+    barWrap.appendChild(bar);
+
+    const date = document.createElement('span');
+    date.className = 'admin-chart-date';
+    date.textContent = formatDateOnly(week.start).slice(0, 5);
+
+    col.append(value, barWrap, date);
+    chart.appendChild(col);
+  }
+  chartCard.appendChild(chart);
+
+  const legend = document.createElement('p');
+  legend.className = 'admin-chart-legend';
+  legend.textContent = 'Новые · Подтверждены · Помощь оказана';
+  chartCard.appendChild(legend);
+
+  const totals = document.createElement('p');
+  totals.className = 'admin-stats-total';
+  totals.textContent = `За 8 недель: новые ${totalNew} · подтверждены ${totalConfirmed} · помощь оказана ${totalHelped}`;
+  chartCard.appendChild(totals);
+  container.appendChild(chartCard);
+
+  const categories = stats.categories && typeof stats.categories === 'object' ? stats.categories : {};
+  const categoriesCard = document.createElement('section');
+  categoriesCard.className = 'admin-stats-card';
+  const categoriesTitle = document.createElement('h2');
+  categoriesTitle.className = 'admin-stats-title';
+  categoriesTitle.textContent = 'По типам помощи';
+  categoriesCard.appendChild(categoriesTitle);
+  const categoriesList = document.createElement('ul');
+  categoriesList.className = 'admin-stats-list';
+  for (const key of Object.keys(CATEGORY_LABELS)) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = CATEGORY_LABELS[key];
+    const count = document.createElement('span');
+    count.textContent = String(Number(categories[key]) || 0);
+    li.append(name, count);
+    categoriesList.appendChild(li);
+  }
+  categoriesCard.appendChild(categoriesList);
+  container.appendChild(categoriesCard);
+
+  const cities = Array.isArray(stats.cities) ? stats.cities.slice(0, 5) : [];
+  if (cities.length > 0) {
+    const citiesCard = document.createElement('section');
+    citiesCard.className = 'admin-stats-card';
+    const citiesTitle = document.createElement('h2');
+    citiesTitle.className = 'admin-stats-title';
+    citiesTitle.textContent = 'Города-лидеры';
+    citiesCard.appendChild(citiesTitle);
+    const citiesList = document.createElement('ul');
+    citiesList.className = 'admin-stats-list';
+    for (const entry of cities) {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = String(entry.city || '');
+      const count = document.createElement('span');
+      count.textContent = String(Number(entry.count) || 0);
+      li.append(name, count);
+      citiesList.appendChild(li);
+    }
+    citiesCard.appendChild(citiesList);
+    container.appendChild(citiesCard);
+  }
+
+  return container;
+}
+
 function makeButton(text, className, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -593,6 +1065,18 @@ function appendFlags(container, item) {
     stale.className = 'admin-flag';
     stale.textContent = 'Давно не подтверждался';
     container.appendChild(stale);
+  }
+  if (isSoonArchive(item)) {
+    const soon = document.createElement('span');
+    soon.className = 'admin-flag';
+    soon.textContent = 'Скоро в архив — подтвердите адрес';
+    container.appendChild(soon);
+  }
+  if (isNeededExpired(item)) {
+    const expired = document.createElement('span');
+    expired.className = 'admin-flag';
+    expired.textContent = 'Срок истёк';
+    container.appendChild(expired);
   }
 }
 
@@ -642,6 +1126,13 @@ function buildItem(item) {
       confirmed.textContent = `Подтверждён: ${confirmedDate}`;
       article.appendChild(confirmed);
     }
+  }
+
+  if (item.neededUntil) {
+    const needed = document.createElement('p');
+    needed.className = 'admin-date';
+    needed.textContent = `Нужно до: ${formatDateOnly(item.neededUntil)}`;
+    article.appendChild(needed);
   }
 
   const actions = document.createElement('div');
@@ -735,6 +1226,7 @@ function buildDeletedItem(item) {
   meta.className = 'admin-deleted-meta';
   const deletedDate = formatDate(item.deletedAt);
   const parts = [];
+  if (item.autoArchived) parts.push('Архивирован автоматически');
   if (deletedDate) parts.push(`Удалён: ${deletedDate}`);
   parts.push(item.city);
   parts.push(`Жалоб: ${item.reports.length}`);
@@ -786,6 +1278,7 @@ async function restoreArchive(item) {
       help_done: item.helpDone,
       hidden: item.hidden,
       confirmed_at: item.confirmedAt || null,
+      needed_until: item.neededUntil || null,
       created_at: item.createdAt || new Date().toISOString(),
     });
     if (restored) {
@@ -843,11 +1336,12 @@ const EDIT_FIELDS = {
   address: ['edit-address'],
   who: ['edit-who'],
   category: [],
+  neededUntil: ['edit-needed-until'],
   description: ['edit-description'],
   contact: ['edit-contact'],
 };
 
-const EDIT_ORDER = ['city', 'address', 'who', 'category', 'description', 'contact'];
+const EDIT_ORDER = ['city', 'address', 'who', 'category', 'neededUntil', 'description', 'contact'];
 
 function editErrorEl(field) {
   return byId(`err-edit-${field}`);
@@ -894,6 +1388,7 @@ function openEditDialog(item) {
   els.editCity.value = item.city;
   els.editAddress.value = item.address;
   els.editWho.value = item.who;
+  els.editNeededUntil.value = item.neededUntil || '';
   els.editDescription.value = item.description;
   els.editContact.value = item.contact;
   const radio = els.editForm.querySelector(
@@ -912,6 +1407,7 @@ function readEditForm() {
     address: els.editAddress.value.trim(),
     who: els.editWho.value.trim(),
     category: checked ? checked.value : '',
+    neededUntil: els.editNeededUntil.value.trim(),
     description: els.editDescription.value.trim(),
     contact: els.editContact.value.trim(),
   };
@@ -932,6 +1428,17 @@ function validateEdit(data) {
   else if (data.who.length > 80) errors.who = 'Слишком длинно (до 80 символов).';
 
   if (!CATEGORY_LABELS[data.category]) errors.category = 'Выберите, что нужно.';
+
+  if (data.neededUntil) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.neededUntil)) {
+      errors.neededUntil = 'Укажите корректную дату.';
+    } else if (
+      data.neededUntil < todayDateString() &&
+      data.neededUntil !== ((state.editingItem && state.editingItem.neededUntil) || '')
+    ) {
+      errors.neededUntil = 'Дата должна быть не раньше сегодняшней.';
+    }
+  }
 
   if (!data.description) errors.description = 'Добавьте описание.';
   else if (data.description.length < 10) errors.description = 'Опишите, что нужно, — хотя бы 10 символов.';
@@ -976,6 +1483,7 @@ async function submitEdit(event) {
       p_category: data.category,
       p_description: data.description,
       p_contact: data.contact,
+      p_needed_until: data.neededUntil || null,
     });
     if (result !== true) {
       const stillValid = await callRpc('admin_check_password', { p_password: state.password });
@@ -998,6 +1506,7 @@ async function submitEdit(event) {
         row.category = data.category;
         row.description = data.description;
         row.contact = data.contact;
+        row.neededUntil = data.neededUntil;
       }
     }
     closeDialog(els.editDialog);
@@ -1041,13 +1550,23 @@ async function confirmDelete() {
   if (!pending) return;
   const { item, kind } = pending;
   const isArchive = kind === 'archive';
-  const idleLabel = isArchive ? 'Удалить навсегда' : 'Удалить адрес';
+  const isFeedback = kind === 'feedback';
+  const idleLabel = isFeedback
+    ? 'Удалить'
+    : isArchive
+      ? 'Удалить навсегда'
+      : 'Удалить адрес';
   setBusy(els.deleteConfirm, true, 'Удаляем…', idleLabel);
   try {
-    const result = await callRpc(isArchive ? 'admin_purge_address' : 'admin_delete_address', {
-      p_password: state.password,
-      p_address_id: item.id,
-    });
+    const rpcName = isFeedback
+      ? 'admin_delete_feedback'
+      : isArchive
+        ? 'admin_purge_address'
+        : 'admin_delete_address';
+    const args = { p_password: state.password };
+    if (isFeedback) args.p_feedback_id = item.id;
+    else args.p_address_id = item.id;
+    const result = await callRpc(rpcName, args);
     if (result !== true) {
       const stillValid = await callRpc('admin_check_password', { p_password: state.password });
       if (stillValid !== true) {
@@ -1055,10 +1574,14 @@ async function confirmDelete() {
         leavePanel('Сессия устарела — войдите заново.');
         return;
       }
-      showToast('Не удалось удалить адрес. Попробуйте ещё раз.');
+      showToast(isFeedback ? 'Не удалось удалить сообщение. Попробуйте ещё раз.' : 'Не удалось удалить адрес. Попробуйте ещё раз.');
       return;
     }
-    if (isArchive) {
+    if (isFeedback) {
+      state.feedback = (state.feedback || []).filter((row) => row.id !== item.id);
+      updateFeedbackCount();
+      showToast('Сообщение удалено');
+    } else if (isArchive) {
       state.archive = (state.archive || []).filter((row) => row.id !== item.id);
       showToast('Адрес удалён навсегда');
     } else {
@@ -1073,8 +1596,8 @@ async function confirmDelete() {
     closeDialog(els.deleteDialog);
     renderPanel();
   } catch (error) {
-    console.error('Не удалось удалить адрес:', error);
-    showToast('Не удалось удалить адрес. Попробуйте ещё раз.');
+    console.error('Не удалось удалить запись:', error);
+    showToast('Не удалось удалить. Попробуйте ещё раз.');
   } finally {
     setBusy(els.deleteConfirm, false, 'Удаляем…', idleLabel);
   }
@@ -1099,6 +1622,7 @@ function exportCsv() {
     'Помощь оказана',
     'Скрыт',
     'Дата добавления',
+    'Нужно до',
   ];
   const rows = list.map((item) => [
     item.city,
@@ -1110,6 +1634,7 @@ function exportCsv() {
     item.helpDone ? 'Да' : 'Нет',
     item.hidden ? 'Да' : 'Нет',
     formatShortDate(item.createdAt),
+    formatDateOnly(item.neededUntil),
   ]);
   const csv = `\uFEFF${[header, ...rows]
     .map((row) => row.map(csvEscape).join(';'))
@@ -1129,6 +1654,140 @@ function exportCsv() {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   showToast(list.length > 0 ? `Выгружено адресов: ${list.length}` : 'Файл CSV выгружен');
+}
+
+/* ---------- Резервная копия ---------- */
+
+function openBackupDialog() {
+  state.backupData = null;
+  els.backupFile.value = '';
+  els.backupSummary.hidden = true;
+  els.backupSummary.textContent = '';
+  els.backupImport.disabled = true;
+  els.backupError.hidden = true;
+  els.backupError.textContent = '';
+  openDialog(els.backupDialog);
+}
+
+async function downloadBackup() {
+  if (els.backupDownload.disabled) return;
+  els.backupError.hidden = true;
+  setBusy(els.backupDownload, true, 'Готовим…', 'Скачать копию');
+  try {
+    const data = await callRpc('admin_export_backup', { p_password: state.password });
+    if (data === null) {
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!data || typeof data !== 'object') throw new Error('Неожиданный ответ общей базы');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate(),
+    ).padStart(2, '0')}`;
+    link.href = url;
+    link.download = `sadaka-backup-${stamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast('Копия сохранена');
+  } catch (error) {
+    console.error('Не удалось скачать резервную копию:', error);
+    els.backupError.textContent = 'Не удалось скачать резервную копию. Попробуйте ещё раз.';
+    els.backupError.hidden = false;
+  } finally {
+    setBusy(els.backupDownload, false, 'Готовим…', 'Скачать копию');
+  }
+}
+
+async function handleBackupFile(event) {
+  const file = event.target.files && event.target.files[0];
+  state.backupData = null;
+  els.backupImport.disabled = true;
+  els.backupSummary.hidden = true;
+  els.backupError.hidden = true;
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !Array.isArray(parsed.addresses) ||
+      !Array.isArray(parsed.archive)
+    ) {
+      throw new Error('Неверный формат файла');
+    }
+    const validAddresses = parsed.addresses.filter((row) => row && typeof row.id === 'string');
+    const validArchive = parsed.archive.filter((row) => row && typeof row.id === 'string');
+    state.backupData = { ...parsed, addresses: validAddresses, archive: validArchive };
+
+    const existingAddressIds = new Set((state.addresses || []).map((row) => row.id));
+    let existingArchiveIds = new Set();
+    try {
+      const archive = await callRpc('admin_list_archive', { p_password: state.password });
+      if (Array.isArray(archive)) {
+        existingArchiveIds = new Set(archive.map((row) => row.id));
+      }
+    } catch {
+      // если список корзины недоступен, считаем без него
+    }
+    const addressesToAdd = validAddresses.filter((row) => !existingAddressIds.has(row.id));
+    const archiveToAdd = validArchive.filter(
+      (row) => !existingAddressIds.has(row.id) && !existingArchiveIds.has(row.id),
+    );
+
+    els.backupSummary.hidden = false;
+    els.backupSummary.textContent = `Будет добавлено: ${addressesToAdd.length} адресов, ${archiveToAdd.length} записей корзины.`;
+    els.backupImport.disabled = false;
+  } catch (error) {
+    console.error('Не удалось прочитать файл резервной копии:', error);
+    state.backupData = null;
+    els.backupError.textContent =
+      'Не удалось прочитать файл. Выберите JSON-файл резервной копии.';
+    els.backupError.hidden = false;
+  }
+}
+
+async function importBackup() {
+  if (!state.backupData || els.backupImport.disabled) return;
+  els.backupError.hidden = true;
+  setBusy(els.backupImport, true, 'Восстанавливаем…', 'Восстановить из файла');
+  try {
+    const result = await callRpc('admin_import_backup', {
+      p_password: state.password,
+      p_data: state.backupData,
+    });
+    if (result && result.ok === true) {
+      const addedAddresses = Number(result.addresses_added) || 0;
+      const addedArchive = Number(result.archive_added) || 0;
+      closeDialog(els.backupDialog);
+      state.backupData = null;
+      state.reportsLoaded = false;
+      state.archiveLoaded = false;
+      state.stats = null;
+      showToast(`Добавлено: ${addedAddresses} адресов, ${addedArchive} записей корзины`);
+      await loadAddresses();
+      return;
+    }
+    if (result && result.error === 'auth') {
+      closeDialog(els.backupDialog);
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    els.backupError.textContent =
+      'Не удалось восстановить копию. Проверьте файл и попробуйте ещё раз.';
+    els.backupError.hidden = false;
+  } catch (error) {
+    console.error('Не удалось восстановить резервную копию:', error);
+    els.backupError.textContent = 'Не удалось связаться с общей базой. Попробуйте ещё раз.';
+    els.backupError.hidden = false;
+  } finally {
+    setBusy(els.backupImport, false, 'Восстанавливаем…', 'Восстановить из файла');
+  }
 }
 
 /* ---------- Вход ---------- */
@@ -1177,6 +1836,10 @@ function bindEvents() {
   els.refresh.addEventListener('click', () => loadCurrent());
   els.emptyAction.addEventListener('click', () => loadCurrent());
   els.exportButton.addEventListener('click', () => exportCsv());
+  els.backupButton.addEventListener('click', () => openBackupDialog());
+  els.backupDownload.addEventListener('click', () => downloadBackup());
+  els.backupFile.addEventListener('change', handleBackupFile);
+  els.backupImport.addEventListener('click', () => importBackup());
   els.staleFilter.addEventListener('click', () => {
     state.onlyStale = !state.onlyStale;
     els.staleFilter.setAttribute('aria-pressed', state.onlyStale ? 'true' : 'false');
@@ -1205,6 +1868,7 @@ function bindEvents() {
       'edit-city': 'city',
       'edit-address': 'address',
       'edit-who': 'who',
+      'edit-needed-until': 'neededUntil',
       'edit-description': 'description',
       'edit-contact': 'contact',
     };
@@ -1217,7 +1881,7 @@ function bindEvents() {
     }
   });
 
-  for (const dialog of [els.editDialog, els.deleteDialog]) {
+  for (const dialog of [els.editDialog, els.deleteDialog, els.backupDialog]) {
     dialog.addEventListener('close', () => {
       if (!document.querySelector('dialog[open]')) {
         document.documentElement.classList.remove('modal-open');
@@ -1254,7 +1918,9 @@ function cacheElements() {
   els.search = byId('admin-search');
   els.resultsInfo = byId('admin-results-info');
   els.exportButton = byId('admin-export');
+  els.backupButton = byId('admin-backup');
   els.staleFilter = byId('admin-stale-filter');
+  els.feedbackCount = byId('admin-feedback-count');
   els.refresh = byId('admin-refresh');
   els.list = byId('admin-list');
   els.empty = byId('admin-empty');
@@ -1267,6 +1933,7 @@ function cacheElements() {
   els.editCity = byId('edit-city');
   els.editAddress = byId('edit-address');
   els.editWho = byId('edit-who');
+  els.editNeededUntil = byId('edit-needed-until');
   els.editDescription = byId('edit-description');
   els.editDescCounter = byId('edit-desc-counter');
   els.editContact = byId('edit-contact');
@@ -1277,6 +1944,12 @@ function cacheElements() {
   els.deleteAddress = byId('delete-address');
   els.deleteHint = byId('delete-hint');
   els.deleteConfirm = byId('delete-confirm');
+  els.backupDialog = byId('backup-dialog');
+  els.backupDownload = byId('backup-download');
+  els.backupFile = byId('backup-file');
+  els.backupSummary = byId('backup-summary');
+  els.backupImport = byId('backup-import');
+  els.backupError = byId('backup-error');
   els.toast = byId('toast');
 }
 

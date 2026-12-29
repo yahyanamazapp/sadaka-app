@@ -94,6 +94,14 @@
           <input type="radio" name="adminTab" value="deleted">
           <span>Удалённые</span>
         </label>
+        <label class="segmented-option">
+          <input type="radio" name="adminTab" value="feedback">
+          <span>Сообщения <span class="admin-tab-count" id="admin-feedback-count" hidden></span></span>
+        </label>
+        <label class="segmented-option">
+          <input type="radio" name="adminTab" value="stats">
+          <span>Сводка</span>
+        </label>
       </div>
       <div class="admin-toolbar" id="admin-toolbar">
         <label class="search-field" for="admin-search">
@@ -105,6 +113,7 @@
         <p class="results-info" id="admin-results-info" aria-live="polite" hidden></p>
         <div class="results-actions">
           <button class="text-button" id="admin-stale-filter" type="button" aria-pressed="false">Давно не подтверждённые</button>
+          <button class="text-button" id="admin-backup" type="button">Резервная копия</button>
           <button class="text-button" id="admin-export" type="button">Выгрузить CSV</button>
           <button class="text-button" id="admin-refresh" type="button">Обновить</button>
         </div>
@@ -159,6 +168,11 @@
           <p class="field-error" id="err-edit-category" hidden></p>
         </fieldset>
         <div class="form-field">
+          <label class="label" for="edit-needed-until">Нужно до <span class="optional">необязательно</span></label>
+          <input class="input" id="edit-needed-until" type="date">
+          <p class="field-error" id="err-edit-neededUntil" hidden></p>
+        </div>
+        <div class="form-field">
           <label class="label" for="edit-description">Описание <span class="req" aria-hidden="true">*</span></label>
           <textarea class="input textarea" id="edit-description" rows="4" maxlength="600"></textarea>
           <div class="hint-row">
@@ -179,6 +193,33 @@
         <button class="button button--primary" id="edit-save" type="submit">Сохранить</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="sheet sheet--compact" id="backup-dialog" aria-labelledby="backup-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Сохранность данных</p>
+        <h2 class="sheet-title" id="backup-dialog-title">Резервная копия</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="backup-section">
+        <p class="hint">Скачайте файл JSON со всеми адресами, жалобами и корзиной — его можно сохранить на устройстве или в облаке.</p>
+        <button class="button button--outline button--full" id="backup-download" type="button">Скачать копию</button>
+      </div>
+      <div class="backup-section">
+        <p class="hint">Восстановление добавляет из файла только отсутствующие адреса и записи корзины; существующие записи с теми же id не меняются.</p>
+        <label class="label" for="backup-file">Файл резервной копии</label>
+        <input class="input backup-file" id="backup-file" type="file" accept="application/json,.json">
+        <p class="backup-summary" id="backup-summary" hidden></p>
+        <button class="button button--primary button--full" id="backup-import" type="button" disabled>Восстановить из файла</button>
+      </div>
+      <p class="form-error" id="backup-error" role="alert" hidden></p>
+    </div>
   </dialog>
 
   <dialog class="sheet sheet--compact" id="delete-dialog" aria-labelledby="delete-dialog-title">

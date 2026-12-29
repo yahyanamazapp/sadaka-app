@@ -13,6 +13,7 @@ async function addAddressViaForm(
     category = 'Продукты',
     description = 'Нужны продукты для семьи на неделю.',
     contact = '',
+    neededUntil = '',
   },
 ) {
   await page.locator('#add-open').click();
@@ -23,6 +24,7 @@ async function addAddressViaForm(
   await dialog.locator('#add-address').fill(address);
   await dialog.locator('#add-who').fill(who);
   await dialog.locator('label.choice', { hasText: category }).click();
+  if (neededUntil) await dialog.locator('#add-needed-until').fill(neededUntil);
   await dialog.locator('#add-description').fill(description);
   if (contact) await dialog.locator('#add-contact').fill(contact);
   await dialog.locator('label.checkbox').click();
@@ -458,6 +460,59 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
     await expect(page.locator('#stat-total')).toHaveText('2');
     await expect(page.locator('#cards .card')).toHaveCount(2);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('срок «Нужно до»: проверка даты в форме и показ на карточке', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const future = new Date();
+    future.setDate(future.getDate() + 10);
+    const futureIso = fmt(future);
+    const futureLabel = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      ...(future.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+    }).format(future);
+
+    await page.goto('/sadaka-app/?static=1');
+    await page.locator('#add-open').click();
+    const dialog = page.locator('#add-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#add-address').fill('ул. Срочная, 4');
+    await dialog.locator('#add-who').fill('Семья с ребёнком');
+    await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
+    await dialog.locator('#add-needed-until').fill(fmt(yesterday));
+    await dialog.locator('#add-description').fill('Нужны продукты до конца недели для семьи.');
+    await dialog.locator('label.checkbox').click();
+    await dialog.locator('#add-submit').click();
+    await expect(dialog.locator('#err-neededUntil')).toHaveText(
+      'Дата должна быть не раньше сегодняшней.',
+    );
+    await expect(dialog).toBeVisible();
+
+    await dialog.locator('#add-needed-until').fill(futureIso);
+    await dialog.locator('#add-submit').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+    const card = page.locator('#cards .card');
+    await expect(card.locator('[data-slot="needed-row"]')).toBeVisible();
+    await expect(card.locator('[data-slot="needed"]')).toHaveText(`Нужно до ${futureLabel}`);
+    await expect(card.locator('[data-slot="expired-badge"]')).toBeHidden();
+
+    await page.reload();
+    const savedCard = page.locator('#cards .card', { hasText: 'ул. Срочная, 4' });
+    await expect(savedCard).toHaveCount(1);
+    await expect(savedCard.locator('[data-slot="needed"]')).toHaveText(`Нужно до ${futureLabel}`);
 
     expect(errors).toEqual([]);
   });

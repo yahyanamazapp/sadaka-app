@@ -2737,6 +2737,214 @@ dialog.sheet::backdrop {
   color: var(--muted);
 }
 
+/* Срок помощи, сообщения, сводка, резервная копия */
+
+.card-needed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.card-needed .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.admin-tabs {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-tabs .segmented-option span {
+  white-space: nowrap;
+}
+
+.admin-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 999px;
+}
+
+.admin-flag--new {
+  color: var(--paper);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.admin-feedback-message {
+  color: var(--ink);
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+
+.backup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+}
+
+.backup-section + .backup-section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.backup-section .hint {
+  margin-top: 0;
+  font-size: 13px;
+}
+
+.backup-file {
+  height: auto;
+  min-height: 46px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.backup-summary {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.admin-list.admin-stats {
+  display: block;
+}
+
+.admin-stats-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-stats-card {
+  padding: 16px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.admin-stats-title {
+  margin-bottom: 14px;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.admin-chart {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+}
+
+.admin-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-chart-value {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-chart-bar-wrap {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 120px;
+}
+
+.admin-chart-bar {
+  width: 64%;
+  max-width: 28px;
+  min-height: 3px;
+  background: var(--ink);
+  border-radius: 2px 2px 0 0;
+}
+
+.admin-chart-date {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.admin-chart-legend {
+  margin-top: 14px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.admin-stats-total {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.admin-stats-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-stats-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.admin-stats-list li span:last-child {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.print-needed {
+  font-weight: 600;
+}
+
+@media (min-width: 900px) {
+  .admin-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .admin-stats-grid .admin-stats-card:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Анимации */
 
 @keyframes sheet-up {

@@ -138,6 +138,10 @@
       <rect x="4" y="5" width="16" height="15" rx="2"/>
       <path d="M8 3v4M16 3v4M4 10h16"/>
     </symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="14" rx="2"/>
+      <path d="M3.5 7l8.5 6 8.5-6"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
@@ -327,6 +331,7 @@
         <nav class="footer-nav" aria-label="Разделы сайта">
           <button class="footer-link" type="button" data-footer-add>Добавить адрес</button>
           <button class="footer-link" type="button" data-footer-theme>Тема оформления</button>
+          <button class="footer-link" type="button" id="feedback-open" data-footer-feedback hidden>Написать администратору</button>
           <a class="footer-link" href="terms.html">Пользовательское соглашение</a>
           <a class="footer-link" href="privacy.html">Политика конфиденциальности</a>
           <a class="footer-link" href="#top">Наверх</a>
@@ -438,6 +443,48 @@
         </label>
       </div>
     </div>
+  </dialog>
+
+  <!-- Обратная связь -->
+  <dialog class="sheet sheet--compact" id="feedback-dialog" aria-labelledby="feedback-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Связь с сайтом</p>
+        <h2 class="sheet-title" id="feedback-dialog-title">Написать администратору</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <form class="add-form" id="feedback-form" novalidate>
+      <div class="sheet-body">
+        <p class="form-intro">Нашли ошибку, хотите предложить помощь сайту или попросить удалить адрес? Напишите — сообщение увидит только администратор.</p>
+        <div class="form-field">
+          <label class="label" for="feedback-message">Сообщение <span class="req" aria-hidden="true">*</span></label>
+          <textarea class="input textarea" id="feedback-message" name="message" rows="5" maxlength="1000" required aria-describedby="err-feedback-message"></textarea>
+          <div class="hint-row">
+            <p class="hint">До 1000 символов.</p>
+            <p class="counter" id="feedback-counter" aria-hidden="true">0 / 1000</p>
+          </div>
+          <p class="field-error" id="err-feedback-message" hidden></p>
+        </div>
+        <div class="form-field">
+          <label class="label" for="feedback-contact">Контакт для ответа <span class="optional">необязательно</span></label>
+          <input class="input" id="feedback-contact" name="contact" type="text" maxlength="120" placeholder="Телефон, e-mail или Telegram" autocomplete="off" aria-describedby="err-feedback-contact">
+          <p class="field-error" id="err-feedback-contact" hidden></p>
+        </div>
+        <div class="hp-field" aria-hidden="true">
+          <label for="feedback-website">Website</label>
+          <input id="feedback-website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </div>
+        <p class="form-error" id="feedback-error" role="alert" hidden></p>
+      </div>
+      <div class="sheet-foot">
+        <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>
+        <button class="button button--primary" id="feedback-submit" type="submit">Отправить сообщение</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Избранное -->
@@ -587,6 +634,13 @@
         </fieldset>
 
         <div class="form-field">
+          <label class="label" for="add-needed-until">Нужно до <span class="optional">необязательно</span></label>
+          <input class="input" id="add-needed-until" name="neededUntil" type="date" aria-describedby="add-needed-until-hint err-neededUntil">
+          <p class="hint" id="add-needed-until-hint">Если помощь нужна к определённой дате — укажите её.</p>
+          <p class="field-error" id="err-neededUntil" hidden></p>
+        </div>
+
+        <div class="form-field">
           <label class="label" for="add-description">Описание <span class="req" aria-hidden="true">*</span></label>
           <textarea class="input textarea" id="add-description" name="description" rows="4" maxlength="600" placeholder="Что нужно и на какой срок. Чем конкретнее, тем проще помочь." required aria-describedby="add-description-hint err-description"></textarea>
           <div class="hint-row">
@@ -640,6 +694,8 @@
         <span class="badge-demo" data-slot="demo-badge">Пример</span>
         <span class="badge-done" data-slot="done-badge" hidden>Помощь оказана</span>
         <span class="badge-stale" data-slot="stale-badge" hidden>Давно не подтверждался</span>
+        <span class="badge-stale" data-slot="soon-badge" hidden>Скоро в архив — подтвердите адрес</span>
+        <span class="badge-stale" data-slot="expired-badge" hidden>Срок истёк</span>
         <button class="text-button card-hide" type="button" data-action="hide" data-slot="hide" title="Скрыть пример на этом устройстве">
           <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-eye-off"></use></svg>
           <span>Скрыть</span>
@@ -656,6 +712,10 @@
         <span data-slot="address"></span>
       </p>
       <p class="card-description" data-slot="description"></p>
+      <p class="card-needed" data-slot="needed-row" hidden>
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg>
+        <span data-slot="needed"></span>
+      </p>
       <p class="card-contact" data-slot="contact-row" hidden>
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use data-slot="contact-icon" href="#i-phone"></use></svg>
         <span data-slot="contact"></span>
