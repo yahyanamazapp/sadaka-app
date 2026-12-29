@@ -11,10 +11,10 @@
     };
   window.ym.l = 1 * new Date();
 
-  if (!document.querySelector('script[src="https://mc.yandex.ru/metrika/tag.js"]')) {
+  if (!document.querySelector('script[src^="https://mc.yandex.ru/metrika/tag.js"]')) {
     const script = document.createElement('script');
     script.async = true;
-    script.src = 'https://mc.yandex.ru/metrika/tag.js';
+    script.src = `https://mc.yandex.ru/metrika/tag.js?id=${id}`;
     document.head.appendChild(script);
   }
 
