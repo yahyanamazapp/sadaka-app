@@ -2412,6 +2412,110 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('«Поделиться избранным» копирует и передаёт в системное меню только избранные адреса', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => {
+      try {
+        Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      } catch {}
+    });
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'fav-share-a',
+      address: 'ул. Заметная, 1',
+      who: 'Семья с заметкой',
+    };
+    const addressB = {
+      ...base,
+      id: 'fav-share-b',
+      category: 'clothing',
+      description: 'Нужна тёплая одежда.',
+      address: 'ул. Без заметки, 2',
+      who: 'Семья без заметки',
+    };
+    const notes = { 'fav-share-a': 'Личная заметка не для отправки' };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      { rows: [addressA, addressB], favorites: [addressA, addressB], noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const shareButton = page.locator('#favorites-share');
+    await expect(shareButton).toBeVisible();
+    await expect(shareButton).toHaveText('Поделиться избранным');
+
+    await shareButton.click();
+    await expect(page.locator('#toast')).toHaveText(
+      'Избранное скопировано — можно отправить в мессенджере',
+    );
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toContain('Садака — помощь рядом. Избранное');
+    expect(clipboard).toContain(
+      '1. Семья с заметкой — Сунжа, ул. Заметная, 1. Продукты: Нужны продукты для семьи на неделю.',
+    );
+    expect(clipboard).toContain(
+      '2. Семья без заметки — Сунжа, ул. Без заметки, 2. Одежда: Нужна тёплая одежда.',
+    );
+    expect(clipboard).not.toContain('Личная заметка не для отправки');
+    expect(clipboard).toContain('/sadaka-app/');
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        value: async (data) => {
+          window.__sharedFavorites = data;
+        },
+        configurable: true,
+      });
+    });
+    await shareButton.click();
+    await page.waitForFunction(() => Boolean(window.__sharedFavorites));
+    expect(await page.evaluate(() => window.__sharedFavorites)).toEqual({
+      title: 'Садака — помощь рядом',
+      text: clipboard,
+    });
+
+    await favorites.getByRole('button', { name: /Убрать из избранного/ }).first().click();
+    await expect(shareButton).toBeVisible();
+    await favorites.getByRole('button', { name: /Убрать из избранного/ }).first().click();
+    await expect(favorites.locator('#favorites-empty')).toBeVisible();
+    await expect(shareButton).toBeHidden();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

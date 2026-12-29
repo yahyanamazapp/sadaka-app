@@ -2039,6 +2039,10 @@ dialog.sheet::backdrop {
 
 /* Избранное */
 
+.favorites-share {
+  margin-bottom: 14px;
+}
+
 .favorites-list {
   display: grid;
   gap: 12px;

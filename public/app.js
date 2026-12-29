@@ -2902,6 +2902,34 @@ async function handleShareList() {
 
 /* ---------- Избранное ---------- */
 
+function buildFavoritesShareText(favorites) {
+  const lines = favorites.map((item, index) => {
+    const category = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
+    return `${index + 1}. ${item.who} — ${item.city}, ${item.address}. ${category}: ${item.description}`;
+  });
+  return ['Садака — помощь рядом. Избранное', '', ...lines, '', shareUrl()].join('\n');
+}
+
+async function handleShareFavorites() {
+  const favorites = state.favorites;
+  if (favorites.length === 0) return;
+  const text = buildFavoritesShareText(favorites);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Садака — помощь рядом', text });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  const ok = await copyToClipboard(text);
+  showToast(
+    ok
+      ? 'Избранное скопировано — можно отправить в мессенджере'
+      : 'Не удалось скопировать избранное. Попробуйте ещё раз.',
+  );
+}
+
 function renderFavoritesCount() {
   const count = state.favorites.length;
   els.favoritesCount.hidden = count === 0;
@@ -2941,6 +2969,7 @@ function openFavorites() {
 function renderFavorites() {
   const favorites = state.favorites;
   els.favoritesList.replaceChildren();
+  els.favoritesShare.hidden = favorites.length === 0;
   els.favoritesList.hidden = favorites.length === 0;
   els.favoritesEmpty.hidden = favorites.length > 0;
   if (favorites.length === 0) return;
@@ -4371,6 +4400,7 @@ function bindEvents() {
   els.themeOpen.addEventListener('click', () => openDialog(els.themeDialog));
   els.addOpen.addEventListener('click', () => openAddDialog());
   els.favoritesOpen.addEventListener('click', () => openFavorites());
+  els.favoritesShare.addEventListener('click', () => handleShareFavorites());
   els.printOpen.addEventListener('click', () => handlePrint());
   els.refreshOpen.addEventListener('click', () => handleRefresh());
   els.searchScope.addEventListener('change', (event) => {
@@ -4635,6 +4665,7 @@ function cacheElements() {
     'cities-sheet-empty',
     'city-sheet-add',
     'favorites-dialog',
+    'favorites-share',
     'favorites-list',
     'favorites-empty',
     'my-data-open',
