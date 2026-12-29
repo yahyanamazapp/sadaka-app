@@ -1331,6 +1331,49 @@ async function loadAddresses() {
   }
 }
 
+/* ---------- Обновление данных ---------- */
+
+let refreshInProgress = false;
+
+async function checkServiceWorkerUpdate() {
+  if (!STATIC_MODE || !('serviceWorker' in navigator)) return false;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration || !registration.active) return false;
+    await registration.update();
+    return Boolean(registration.installing || registration.waiting);
+  } catch {
+    return false;
+  }
+}
+
+async function handleRefresh() {
+  if (refreshInProgress || state.loading) return;
+  if (!navigator.onLine || state.offline) {
+    showToast('Нет соединения — показаны сохранённые данные');
+    return;
+  }
+  refreshInProgress = true;
+  els.refreshOpen.disabled = true;
+  els.refreshOpen.classList.add('is-spinning');
+  try {
+    await loadAddresses();
+    if (state.loadError) {
+      showToast('Не удалось обновить данные. Попробуйте ещё раз.');
+      return;
+    }
+    if (await checkServiceWorkerUpdate()) {
+      window.location.reload();
+      return;
+    }
+    showToast('Данные обновлены');
+  } finally {
+    refreshInProgress = false;
+    els.refreshOpen.disabled = false;
+    els.refreshOpen.classList.remove('is-spinning');
+  }
+}
+
 /* ---------- Отрисовка ---------- */
 
 function setCityHeader({ title, meta, mobileTitle, mobileMeta, ariaLabel }) {
@@ -4058,6 +4101,7 @@ function bindEvents() {
   els.addOpen.addEventListener('click', () => openAddDialog());
   els.favoritesOpen.addEventListener('click', () => openFavorites());
   els.printOpen.addEventListener('click', () => handlePrint());
+  els.refreshOpen.addEventListener('click', () => handleRefresh());
   els.searchScope.addEventListener('change', (event) => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || target.name !== 'searchScope') return;
@@ -4284,6 +4328,7 @@ function cacheElements() {
     'sort-select',
     'category-filters',
     'results-info',
+    'refresh-open',
     'share-list',
     'demos-hide-all',
     'demos-show-hidden',

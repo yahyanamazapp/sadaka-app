@@ -1616,4 +1616,61 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(page.locator('#offline-bar')).toBeHidden();
     expect(errors).toEqual([]);
   });
+
+  test('кнопка «Обновить»: загружает новые адреса и работает офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      createdAt: new Date().toISOString(),
+    };
+    await page.addInitScript((address) => {
+      if (!window.localStorage.getItem('sadaka.localAddresses.v1')) {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify([address]));
+      }
+    }, { ...base, id: 'local-refresh-1', address: 'ул. Первая, 1', who: 'Первый адрес' });
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const refresh = page.locator('#refresh-open');
+    await expect(refresh).toBeVisible();
+    await expect(refresh).toHaveAttribute('aria-label', 'Обновить данные');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+
+    await page.evaluate((address) => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1'));
+      list.push(address);
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+    }, { ...base, id: 'local-refresh-2', address: 'ул. Новая, 2', who: 'Новый адрес' });
+
+    await refresh.click();
+    await expect(page.locator('#toast')).toHaveText('Данные обновлены');
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await expect(page.locator('#cards .card', { hasText: 'ул. Новая, 2' })).toBeVisible();
+    await expect(refresh).toBeEnabled();
+
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await refresh.click();
+    await expect(page.locator('#toast')).toHaveText('Нет соединения — показаны сохранённые данные');
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+    expect(await refresh.evaluate((node) => node.classList.contains('is-spinning'))).toBe(false);
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });
