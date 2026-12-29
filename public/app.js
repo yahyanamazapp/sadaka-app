@@ -1790,13 +1790,20 @@ function buildCard(item) {
   }
 
   const call = slot('call');
+  const whatsapp = slot('whatsapp');
   if (phone) {
     call.hidden = false;
     call.setAttribute('href', `tel:${phone}`);
     call.setAttribute('aria-label', `Позвонить: ${contact}`);
+    whatsapp.hidden = false;
+    whatsapp.setAttribute('href', buildWhatsAppUrl(item, phone));
+    whatsapp.setAttribute('aria-label', `Написать в WhatsApp: ${contact}`);
   } else {
     call.hidden = true;
     call.removeAttribute('href');
+    whatsapp.hidden = true;
+    whatsapp.removeAttribute('href');
+    whatsapp.removeAttribute('aria-label');
   }
 
   if (item.isDemo) {
@@ -1958,6 +1965,12 @@ function buildShareText(item) {
     fullAddress(item),
     `${CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other}: ${item.description}`,
   ].join('\n');
+}
+
+function buildWhatsAppUrl(item, phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const text = `${buildShareText(item)}\n${shareUrl(item)}`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
 async function handleShare(item) {

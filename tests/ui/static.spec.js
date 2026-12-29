@@ -761,6 +761,87 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('кнопка WhatsApp с готовым текстом и без неё для адреса без телефона', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = new Date().toISOString();
+    const seeded = [
+      {
+        id: 'local-whatsapp',
+        city: 'Сунжа',
+        address: 'ул. Связная, 1',
+        who: 'Семья с телефоном',
+        category: 'food',
+        description: 'Нужны продукты для семьи на неделю.',
+        contact: '+7 (900) 123-45-67',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: now,
+      },
+      {
+        id: 'local-no-phone',
+        city: 'Сунжа',
+        address: 'ул. Тихая, 2',
+        who: 'Семья без телефона',
+        category: 'clothing',
+        description: 'Нужна тёплая одежда для детей на зиму.',
+        contact: 'Telegram: @sosed',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: now,
+      },
+    ];
+    await page.addInitScript((rows) => {
+      window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+    }, seeded);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const phoneCard = page.locator('#cards .card', { hasText: 'ул. Связная, 1' });
+    await expect(phoneCard).toHaveCount(1);
+    const whatsapp = phoneCard.locator('[data-slot="whatsapp"]');
+    await expect(whatsapp).toBeVisible();
+    await expect(whatsapp).toHaveAttribute('target', '_blank');
+    await expect(whatsapp).toHaveAttribute('rel', 'noopener noreferrer');
+    const href = await whatsapp.getAttribute('href');
+    expect(href).toMatch(/^https:\/\/wa\.me\/79001234567\?text=/);
+    const text = new URL(href).searchParams.get('text');
+    expect(text).toContain('Семья с телефоном');
+    expect(text).toContain('Сунжа, ул. Связная, 1');
+    expect(text).toContain('Продукты: Нужны продукты для семьи на неделю.');
+    expect(text).toContain('http://127.0.0.1:4174/sadaka-app/?city=');
+    expect(text).toContain('&address=local-whatsapp');
+    await expect(phoneCard.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
+      'href',
+      'tel:+79001234567',
+    );
+    await expect(phoneCard.getByRole('button', { name: 'Скопировать адрес' })).toBeVisible();
+
+    const noPhoneCard = page.locator('#cards .card', { hasText: 'ул. Тихая, 2' });
+    await expect(noPhoneCard).toHaveCount(1);
+    await expect(noPhoneCard.locator('[data-slot="whatsapp"]')).toBeHidden();
+    await expect(noPhoneCard.locator('[data-slot="call"]')).toBeHidden();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // В офлайне кнопка остаётся на месте и не ломает сохранённые данные
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(phoneCard.locator('[data-slot="whatsapp"]')).toBeVisible();
+    await expect(phoneCard.locator('[data-slot="whatsapp"]')).toHaveAttribute('href', href);
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
   test('«Мой город»: закрепление, первый в списке, новые адреса и ссылки', async ({ page, context }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
