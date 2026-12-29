@@ -673,6 +673,11 @@
             <p class="counter" id="note-counter" aria-hidden="true">0 / 300</p>
           </div>
           <p class="field-error" id="err-note-text" hidden></p>
+          <button class="button button--outline button--full note-send-button" id="note-send" type="button" hidden>
+            <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
+            <span>Отправить</span>
+          </button>
+          <p class="hint note-send-message" id="note-send-message" role="status" hidden></p>
         </div>
       </div>
       <div class="sheet-foot note-foot">
@@ -895,7 +900,10 @@
             <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-note"></use></svg>
             <span>Моя заметка</span>
           </span>
-          <button class="text-button card-note-edit" type="button" data-action="note-edit">Изменить</button>
+          <div class="card-note-actions">
+            <button class="text-button card-note-edit" type="button" data-action="note-edit">Изменить</button>
+            <button class="text-button card-note-send" type="button" data-action="note-send">Отправить</button>
+          </div>
         </div>
         <p class="card-note-text" data-slot="note-text"></p>
       </div>

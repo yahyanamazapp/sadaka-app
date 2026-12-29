@@ -2101,6 +2101,7 @@ function buildCard(item) {
   node.querySelector('[data-action="image"]').addEventListener('click', () => openImageDialog(item));
   node.querySelector('[data-action="note"]').addEventListener('click', () => openNoteDialog(item));
   node.querySelector('[data-action="note-edit"]').addEventListener('click', () => openNoteDialog(item));
+  node.querySelector('[data-action="note-send"]').addEventListener('click', () => shareNote(item, getAddressNote(item.id)));
   node.querySelector('[data-action="go-city"]').addEventListener('click', () => openAddressCard(item));
   favoriteButton.addEventListener('click', () => toggleFavorite(item));
   slot('done').addEventListener('click', (event) => toggleHelpDone(item, event.currentTarget));
@@ -2888,6 +2889,46 @@ function clearNoteError() {
   els.noteText.closest('.form-field')?.classList.remove('has-error');
 }
 
+function clearNoteSendMessage() {
+  els.noteSendMessage.textContent = '';
+  els.noteSendMessage.hidden = true;
+}
+
+function updateNoteSendVisibility() {
+  const value = els.noteText.value;
+  els.noteSend.hidden = !value.trim() || value.length > NOTE_MAX_LENGTH;
+}
+
+async function shareNote(item, noteText) {
+  if (!item) return;
+  const text = String(noteText || '').trim();
+  if (!text) return;
+  const message = `Заметка к адресу: ${fullAddress(item)} — ${item.who}\n${text}`;
+  clearNoteSendMessage();
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Заметка к адресу', text: message });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  const ok = await copyToClipboard(message);
+  const result = ok
+    ? 'Заметка скопирована — можно отправить в мессенджере'
+    : 'Не удалось скопировать заметку. Попробуйте ещё раз.';
+  showToast(result);
+  if (els.noteDialog.open) {
+    els.noteSendMessage.textContent = result;
+    els.noteSendMessage.hidden = false;
+  }
+}
+
+function sendCurrentNote() {
+  if (!state.noteTarget) return;
+  shareNote(state.noteTarget, els.noteText.value);
+}
+
 function openNoteDialog(item) {
   state.noteTarget = item;
   els.noteTarget.replaceChildren();
@@ -2902,13 +2943,17 @@ function openNoteDialog(item) {
   els.noteText.value = existing;
   els.noteDelete.disabled = !existing;
   clearNoteError();
+  clearNoteSendMessage();
   updateNoteCounter();
+  updateNoteSendVisibility();
   openDialog(els.noteDialog);
 }
 
 function handleNoteInput() {
   updateNoteCounter();
+  clearNoteSendMessage();
   if (els.noteText.value.length <= NOTE_MAX_LENGTH) clearNoteError();
+  updateNoteSendVisibility();
 }
 
 function saveCurrentNote() {
@@ -4166,8 +4211,10 @@ function bindEvents() {
   els.noteForm.addEventListener('submit', submitNote);
   els.noteForm.addEventListener('input', handleNoteInput);
   els.noteDelete.addEventListener('click', deleteCurrentNote);
+  els.noteSend.addEventListener('click', sendCurrentNote);
   els.noteDialog.addEventListener('close', () => {
     state.noteTarget = null;
+    clearNoteSendMessage();
   });
   els.myDataOpen.addEventListener('click', () => openMyDataDialog());
   els.myDataDownload.addEventListener('click', () => downloadMyData());
@@ -4404,6 +4451,8 @@ function cacheElements() {
     'note-counter',
     'note-delete',
     'note-save',
+    'note-send',
+    'note-send-message',
     'err-note-text',
     'image-dialog',
     'address-image-canvas',

@@ -1858,4 +1858,131 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('отправка заметки из карточки и листа заметки', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'local-share-note',
+      address: 'ул. Заметная, 1',
+      who: 'Семья с заметкой',
+    };
+    const addressB = {
+      ...base,
+      id: 'local-share-empty',
+      address: 'ул. Без заметки, 2',
+      who: 'Без заметки',
+    };
+    const notes = { 'local-share-note': 'Позвонить в пятницу' };
+    await page.addInitScript(
+      ({ rows, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+        try {
+          Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+        } catch {
+          // ignore
+        }
+      },
+      { rows: [addressA, addressB], noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const cardA = page.locator('#cards .card', { hasText: 'ул. Заметная, 1' });
+    const cardB = page.locator('#cards .card', { hasText: 'ул. Без заметки, 2' });
+    await expect(cardA.locator('[data-slot="note-row"]')).toBeVisible();
+    await expect(cardA.locator('[data-action="note-send"]')).toBeVisible();
+    await expect(cardA.locator('[data-action="note-send"]')).toHaveText('Отправить');
+    await expect(cardB.locator('[data-slot="note-row"]')).toBeHidden();
+    await expect(cardB.locator('[data-action="note-send"]')).toBeHidden();
+
+    const expected =
+      'Заметка к адресу: Сунжа, ул. Заметная, 1 — Семья с заметкой\nПозвонить в пятницу';
+
+    // Без Web Share API текст копируется в буфер, в том числе офлайн
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await cardA.locator('[data-action="note-send"]').click();
+    await expect(page.locator('#toast')).toHaveText(
+      'Заметка скопирована — можно отправить в мессенджере',
+    );
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual(
+      notes,
+    );
+
+    // Отправка из листа заметки и уведомление внутри листа
+    await cardA.locator('[data-action="note-edit"]').click();
+    const dialog = page.locator('#note-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#note-send')).toBeVisible();
+    await dialog.locator('#note-send').click();
+    await expect(dialog.locator('#note-send-message')).toBeVisible();
+    await expect(dialog.locator('#note-send-message')).toHaveText(
+      'Заметка скопирована — можно отправить в мессенджере',
+    );
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    await expect(dialog).toBeVisible();
+
+    await dialog.locator('#note-text').fill('Черновик для отправки');
+    await expect(dialog.locator('#note-send-message')).toBeHidden();
+    await dialog.locator('#note-send').click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'Заметка к адресу: Сунжа, ул. Заметная, 1 — Семья с заметкой\nЧерновик для отправки',
+    );
+    await dialog.locator('.note-foot [data-close-dialog]').click();
+    await expect(dialog).toBeHidden();
+
+    // Без заметки кнопки отправки нет
+    await cardB.locator('[data-action="note"]').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#note-send')).toBeHidden();
+    await dialog.locator('.note-foot [data-close-dialog]').click();
+    await expect(dialog).toBeHidden();
+
+    // Системное меню «Поделиться» получает тот же текст
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        value: async (data) => {
+          window.__sharedNote = data;
+        },
+        configurable: true,
+      });
+    });
+    await cardA.locator('[data-action="note-send"]').click();
+    await page.waitForFunction(() => Boolean(window.__sharedNote));
+    expect(await page.evaluate(() => window.__sharedNote)).toEqual({
+      title: 'Заметка к адресу',
+      text: expected,
+    });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual(
+      notes,
+    );
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });
