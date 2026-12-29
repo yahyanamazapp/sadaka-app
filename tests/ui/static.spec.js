@@ -2644,6 +2644,119 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('срок помощи в избранном: «Нужно до» и «Срок истёк» офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const shift = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return fmt(d);
+    };
+    const label = (value) => {
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(year, month - 1, day);
+      return new Intl.DateTimeFormat('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+        ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+      }).format(date);
+    };
+    const expiredIso = shift(-1);
+    const futureIso = shift(10);
+    const expiredLabel = label(expiredIso);
+    const futureLabel = label(futureIso);
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      createdAt: new Date().toISOString(),
+    };
+    const addressExpired = {
+      ...base,
+      id: 'fav-deadline-expired',
+      address: 'ул. Просроченная, 1',
+      who: 'Просроченный избранный',
+      neededUntil: expiredIso,
+    };
+    const addressFuture = {
+      ...base,
+      id: 'fav-deadline-future',
+      address: 'ул. Будущая, 2',
+      who: 'Будущий избранный',
+      neededUntil: futureIso,
+    };
+    const addressNoDeadline = {
+      ...base,
+      id: 'fav-deadline-none',
+      address: 'ул. Без срока, 3',
+      who: 'Без срока',
+    };
+    const notes = { 'fav-deadline-expired': 'Позвонить заранее' };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      {
+        rows: [addressExpired, addressFuture, addressNoDeadline],
+        favorites: [addressExpired, addressFuture, addressNoDeadline],
+        noteMap: notes,
+      },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#favorites-count')).toHaveText('3');
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const expiredItem = favorites.locator('.favorite-item', { hasText: 'Просроченный избранный' });
+    const futureItem = favorites.locator('.favorite-item', { hasText: 'Будущий избранный' });
+    const noDeadlineItem = favorites.locator('.favorite-item', { hasText: 'Без срока' });
+
+    await expect(expiredItem).toContainText(`Нужно до ${expiredLabel}`);
+    await expect(expiredItem.locator('.badge-stale')).toHaveText('Срок истёк');
+    await expect(expiredItem.getByRole('button', { name: 'Моя заметка' })).toBeVisible();
+    await expect(futureItem).toContainText(`Нужно до ${futureLabel}`);
+    await expect(futureItem.locator('.badge-stale')).toHaveCount(0);
+    await expect(noDeadlineItem.locator('.favorite-item-needed')).toHaveCount(0);
+
+    await page.locator('#favorites-search').fill('просроченный');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(1);
+    await expect(expiredItem).toContainText(`Нужно до ${expiredLabel}`);
+    await expect(expiredItem.locator('.badge-stale')).toHaveText('Срок истёк');
+    const noteButton = expiredItem.getByRole('button', { name: 'Моя заметка' });
+    await expect(noteButton).toBeVisible();
+    await noteButton.click();
+    const noteDialog = page.locator('#note-dialog');
+    await expect(noteDialog).toBeVisible();
+    await expect(noteDialog.locator('#note-text')).toHaveValue('Позвонить заранее');
+    await noteDialog.locator('[data-close-dialog]').first().click();
+    await expect(noteDialog).toBeHidden();
+    await page.locator('#favorites-search').fill('');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(3);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

@@ -3053,6 +3053,25 @@ function renderFavorites() {
       noteMark.addEventListener('click', () => openNoteDialog(item, { keepOthers: true }));
       node.appendChild(noteMark);
     }
+    const neededText = formatNeededUntil(item.neededUntil);
+    if (neededText) {
+      const neededWrap = document.createElement('div');
+      neededWrap.className = 'favorite-item-needed';
+      const needed = document.createElement('p');
+      needed.className = 'card-needed';
+      needed.append(
+        createIcon('#i-calendar', 'icon icon--sm'),
+        document.createTextNode(`Нужно до ${neededText}`),
+      );
+      neededWrap.appendChild(needed);
+      if (isNeededUntilExpired(item)) {
+        const expired = document.createElement('span');
+        expired.className = 'badge-stale favorite-item-expired';
+        expired.textContent = 'Срок истёк';
+        neededWrap.appendChild(expired);
+      }
+      node.appendChild(neededWrap);
+    }
     node.append(meta, actions);
     fragment.appendChild(node);
   }
