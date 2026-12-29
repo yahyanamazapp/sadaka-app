@@ -243,7 +243,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  test('страница «Как помочь»: памятка, правила и документы без скриптов', async ({ page }) => {
+  test('страница «Как помочь»: памятка, правила и документы без скриптов приложения', async ({ page }) => {
     await page.goto('/sadaka-app/help.html');
     await expect(page).toHaveTitle(/Как помочь/);
     await expect(page.getByRole('heading', { level: 1, name: 'Как помочь' })).toBeVisible();
@@ -277,7 +277,13 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(bottom.locator('a[href="terms.html"]')).toBeVisible();
     await expect(bottom.locator('a[href="privacy.html"]')).toBeVisible();
 
-    expect(await page.evaluate(() => document.querySelectorAll('script').length)).toBe(0);
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('script')]
+          .map((script) => script.getAttribute('src') || '')
+          .filter((src) => !src.startsWith('metrika-config.js') && !src.startsWith('metrika.js')),
+      ),
+    ).toEqual([]);
     expect(
       await page.evaluate(
         () =>
