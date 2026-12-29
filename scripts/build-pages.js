@@ -25,6 +25,7 @@ const PUBLIC_FILES = [
   'card.js',
   'privacy.html',
   'terms.html',
+  'help.html',
   'styles.css',
   'app.js',
   'admin.js',
@@ -173,7 +174,7 @@ adminHtml = injectBackendConfig(adminHtml, 'admin.js');
 
 fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
 fs.writeFileSync(path.join(outDir, 'admin.html'), adminHtml, 'utf8');
-for (const page of ['privacy.html', 'terms.html', 'card.html']) {
+for (const page of ['privacy.html', 'terms.html', 'help.html', 'card.html']) {
   const html = versionAssets(fs.readFileSync(path.join(outDir, page), 'utf8'));
   fs.writeFileSync(path.join(outDir, page), html, 'utf8');
 }

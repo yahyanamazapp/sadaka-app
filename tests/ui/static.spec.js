@@ -216,6 +216,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     const footer = page.locator('.site-footer');
     await expect(footer.locator('a[href="privacy.html"]')).toBeVisible();
     await expect(footer.locator('a[href="terms.html"]')).toBeVisible();
+    await expect(footer.locator('a[href="help.html"]')).toBeVisible();
     await expect(footer).toContainText('не собирает денежные средства');
 
     await page.goto('/sadaka-app/privacy.html');
@@ -235,6 +236,56 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(terms).toContainText('не является благотворительной организацией');
     await expect(terms).toContainText('18 лет');
     await expect(terms.locator('a[href="privacy.html"]')).toHaveCount(2);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('страница «Как помочь»: памятка, правила и документы без скриптов', async ({ page }) => {
+    await page.goto('/sadaka-app/help.html');
+    await expect(page).toHaveTitle(/Как помочь/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Как помочь' })).toBeVisible();
+    await expect(page.locator('.help-lead')).toContainText('Деньги сайт не собирает');
+
+    const steps = page.locator('.help-step');
+    await expect(steps).toHaveCount(8);
+    await expect(steps.first().locator('.help-step-title')).toHaveText(
+      'Выберите город или село',
+    );
+    await expect(steps.last().locator('.help-step-title')).toHaveText(
+      'Распечатайте объявление с QR-кодом',
+    );
+    const stepTitles = await steps.locator('.help-step-title').allTextContents();
+    expect(stepTitles.join(' ')).toContain('Позвоните или постройте маршрут');
+    expect(stepTitles.join(' ')).toContain('Отметьте помощь оказанной');
+    expect(stepTitles.join(' ')).toContain('Добавьте адрес');
+    expect(stepTitles.join(' ')).toContain('Поделитесь списком');
+
+    const rules = page.locator('.help-rules');
+    await expect(rules.getByRole('heading', { name: 'Правила' })).toBeVisible();
+    await expect(rules).toContainText('не собирает деньги');
+    await expect(rules).toContainText('по телефону');
+    await expect(rules).toContainText('персональные данные');
+
+    const bottom = page.locator('.help-bottom');
+    await expect(bottom.getByRole('link', { name: 'Открыть сайт' })).toHaveAttribute(
+      'href',
+      './',
+    );
+    await expect(bottom.locator('a[href="terms.html"]')).toBeVisible();
+    await expect(bottom.locator('a[href="privacy.html"]')).toBeVisible();
+
+    expect(await page.evaluate(() => document.querySelectorAll('script').length)).toBe(0);
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelectorAll(
+            'script[src^="http"], link[href^="http"], img[src^="http"]',
+          ).length,
+      ),
+    ).toBe(0);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
