@@ -2797,7 +2797,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(favoriteItem.getByRole('button', { name: 'Перейти к городу' })).toBeVisible();
     const savedBefore = await page.evaluate(() => localStorage.getItem('sadaka.favorites.v1'));
 
-    await favoriteItem.getByRole('button', { name: 'Маршрут' }).click();
+    await favoriteItem.getByRole('button', { name: 'Маршрут', exact: true }).click();
     const routeDialog = page.locator('#route-dialog');
     await expect(routeDialog).toBeVisible();
     await expect(routeDialog.locator('#route-address')).toHaveText('Сунжа, ул. Маршрутная, 1');
