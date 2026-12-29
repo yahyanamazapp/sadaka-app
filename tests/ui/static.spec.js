@@ -2516,6 +2516,134 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('поиск по избранному фильтрует по полям адреса и заметке офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const base = {
+      description: 'Нужна помощь.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'fav-search-a',
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      address: 'ул. Заметная, 1',
+      who: 'Семья с заметкой',
+    };
+    const addressB = {
+      ...base,
+      id: 'fav-search-b',
+      city: 'Назрань',
+      category: 'clothing',
+      description: 'Нужна тёплая одежда.',
+      address: 'ул. Без заметки, 2',
+      who: 'Семья без заметки',
+    };
+    const addressC = {
+      ...base,
+      id: 'fav-search-c',
+      city: 'Карабулак',
+      category: 'medicine',
+      description: 'Нужны лекарства.',
+      address: 'ул. Лекарственная, 3',
+      who: 'Одинокий сосед',
+    };
+    const notes = { 'fav-search-a': 'Помощь в пятницу' };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      {
+        rows: [addressA, addressB, addressC],
+        favorites: [addressA, addressB, addressC],
+        noteMap: notes,
+      },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#favorites-count')).toHaveText('3');
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const search = page.locator('#favorites-search');
+    await expect(search).toBeVisible();
+    const items = favorites.locator('.favorite-item');
+    await expect(items).toHaveCount(3);
+    const savedBefore = await page.evaluate(() => localStorage.getItem('sadaka.favorites.v1'));
+
+    await search.fill('одинокий');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('ул. Лекарственная, 3');
+
+    await search.fill('сунжа');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('Семья с заметкой');
+    await expect(page.locator('#favorites-search-clear')).toBeVisible();
+    await page.locator('#favorites-search-clear').click();
+    await expect(search).toHaveValue('');
+    await expect(items).toHaveCount(3);
+
+    await search.fill('назрань');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('Семья без заметки');
+
+    await search.fill('одежда');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('Семья без заметки');
+
+    await search.fill('лекарственная');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('Одинокий сосед');
+
+    await search.fill('пятницу');
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText('Семья с заметкой');
+    const noteButton = items.getByRole('button', { name: 'Моя заметка' });
+    await expect(noteButton).toBeVisible();
+    await noteButton.click();
+    const noteDialog = page.locator('#note-dialog');
+    await expect(noteDialog).toBeVisible();
+    await expect(noteDialog.locator('#note-text')).toHaveValue('Помощь в пятницу');
+    await noteDialog.locator('[data-close-dialog]').first().click();
+    await expect(noteDialog).toBeHidden();
+    await expect(favorites).toBeVisible();
+
+    await search.fill('нет такого');
+    await expect(items).toHaveCount(0);
+    const noResults = favorites.locator('#favorites-no-results');
+    await expect(noResults).toBeVisible();
+    await expect(noResults.locator('h3')).toHaveText('Ничего не найдено');
+    await expect(page.locator('#favorites-empty')).toBeHidden();
+    await noResults.getByRole('button', { name: 'Сбросить поиск' }).click();
+    await expect(search).toHaveValue('');
+    await expect(items).toHaveCount(3);
+    await expect(noResults).toBeHidden();
+
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.favorites.v1'))).toBe(savedBefore);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

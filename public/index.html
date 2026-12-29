@@ -579,6 +579,13 @@
       </button>
     </div>
     <div class="sheet-body">
+      <label class="search-field favorites-search" for="favorites-search" hidden>
+        <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+        <input class="input search-input" id="favorites-search" type="search" placeholder="Поиск по избранному" autocomplete="off" enterkeyhint="search" aria-label="Поиск по избранному">
+        <button class="search-clear" id="favorites-search-clear" type="button" aria-label="Очистить поиск" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+        </button>
+      </label>
       <button class="button button--outline button--full favorites-share" id="favorites-share" type="button" hidden>
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg>
         <span>Поделиться избранным</span>
@@ -588,6 +595,12 @@
         <svg class="icon empty-icon" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
         <h3>Пока нет избранных адресов</h3>
         <p>Нажмите «В избранное» на карточке — адрес сохранится на этом устройстве.</p>
+      </div>
+      <div class="empty favorites-empty" id="favorites-no-results" hidden>
+        <svg class="icon empty-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+        <h3>Ничего не найдено</h3>
+        <p>Среди избранных адресов ничего не найдено. Попробуйте изменить запрос.</p>
+        <button class="button button--outline button--sm" id="favorites-search-reset" type="button">Сбросить поиск</button>
       </div>
     </div>
   </dialog>

@@ -119,6 +119,7 @@ const state = {
   sort: 'default',
   hiddenDemos: new Set(),
   favorites: [],
+  favoritesQuery: '',
   notes: {},
   noteTarget: null,
   doneOpen: false,
@@ -2961,21 +2962,48 @@ function removeFavorite(id) {
   showToast('Удалено из избранного');
 }
 
+function matchesFavoritesSearch(item, q) {
+  if (!q) return true;
+  const note = getAddressNote(item.id);
+  const category = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
+  const haystack = [item.who, item.address, item.city, category, note]
+    .join(' ')
+    .toLocaleLowerCase('ru-RU');
+  return haystack.includes(q);
+}
+
 function openFavorites() {
+  state.favoritesQuery = '';
+  els.favoritesSearch.value = '';
   renderFavorites();
   openDialog(els.favoritesDialog);
 }
 
+function resetFavoritesSearch() {
+  state.favoritesQuery = '';
+  els.favoritesSearch.value = '';
+  renderFavorites();
+  els.favoritesSearch.focus({ preventScroll: true });
+}
+
 function renderFavorites() {
   const favorites = state.favorites;
+  const hasFavorites = favorites.length > 0;
+  const rawQuery = state.favoritesQuery.trim();
+  const q = rawQuery.toLocaleLowerCase('ru-RU');
+  const matches = q ? favorites.filter((item) => matchesFavoritesSearch(item, q)) : favorites;
+  const hasMatches = matches.length > 0;
+  els.favoritesSearch.hidden = !hasFavorites;
+  els.favoritesShare.hidden = !hasFavorites;
+  els.favoritesSearchClear.hidden = els.favoritesSearch.value.length === 0;
   els.favoritesList.replaceChildren();
-  els.favoritesShare.hidden = favorites.length === 0;
-  els.favoritesList.hidden = favorites.length === 0;
-  els.favoritesEmpty.hidden = favorites.length > 0;
-  if (favorites.length === 0) return;
+  els.favoritesList.hidden = !hasFavorites || !hasMatches;
+  els.favoritesEmpty.hidden = hasFavorites;
+  els.favoritesNoResults.hidden = !hasFavorites || rawQuery.length === 0 || hasMatches;
+  if (!hasFavorites || !hasMatches) return;
 
   const fragment = document.createDocumentFragment();
-  for (const item of favorites) {
+  for (const item of matches) {
     const node = document.createElement('article');
     node.className = 'favorite-item';
 
@@ -4400,6 +4428,12 @@ function bindEvents() {
   els.themeOpen.addEventListener('click', () => openDialog(els.themeDialog));
   els.addOpen.addEventListener('click', () => openAddDialog());
   els.favoritesOpen.addEventListener('click', () => openFavorites());
+  els.favoritesSearch.addEventListener('input', () => {
+    state.favoritesQuery = els.favoritesSearch.value;
+    renderFavorites();
+  });
+  els.favoritesSearchClear.addEventListener('click', () => resetFavoritesSearch());
+  els.favoritesSearchReset.addEventListener('click', () => resetFavoritesSearch());
   els.favoritesShare.addEventListener('click', () => handleShareFavorites());
   els.printOpen.addEventListener('click', () => handlePrint());
   els.refreshOpen.addEventListener('click', () => handleRefresh());
@@ -4665,9 +4699,13 @@ function cacheElements() {
     'cities-sheet-empty',
     'city-sheet-add',
     'favorites-dialog',
+    'favorites-search',
+    'favorites-search-clear',
     'favorites-share',
     'favorites-list',
     'favorites-empty',
+    'favorites-no-results',
+    'favorites-search-reset',
     'my-data-open',
     'my-data-dialog',
     'my-data-counts',
