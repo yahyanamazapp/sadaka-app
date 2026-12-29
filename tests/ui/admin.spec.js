@@ -897,8 +897,8 @@ test.describe('Садака — админ-панель', () => {
 
     await page.locator('#material-print').click();
     expect(await page.evaluate(() => window.__printCalls)).toBe(1);
-    await expect(page.locator('#materials-print svg')).toHaveCount(1);
-    await expect(page.locator('#materials-print svg').first()).toHaveAttribute(
+    await expect(page.locator('#materials-print > svg')).toHaveCount(1);
+    await expect(page.locator('#materials-print > svg')).toHaveAttribute(
       'viewBox',
       '0 0 559 794',
     );
