@@ -330,6 +330,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(info.urls.some((url) => url.endsWith('/sadaka-app/data/settlements.json'))).toBe(true);
     expect(info.urls.some((url) => url.endsWith('/sadaka-app/data/addresses.json'))).toBe(true);
     expect(info.urls.some((url) => url.includes('/sadaka-app/app.js'))).toBe(true);
+    expect(info.urls.some((url) => url.includes('/sadaka-app/vendor/qrcode.js'))).toBe(true);
     expect(info.urls.some((url) => url.includes('/sadaka-app/styles.css'))).toBe(true);
 
     // Без сети показывается предупреждение, добавление адресов отключается
@@ -658,6 +659,104 @@ test.describe('Садака — версия для GitHub Pages без обще
     await cityDialog.locator('.city-row').click();
     await expect(page.locator('#mobile-city-name')).toHaveText('Магас');
     await expect(page.locator('#share-list')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('карточка адреса картинкой: форматы, QR, PNG и работа офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const longDescription =
+      'Нужны лекарства на месяц по назначению врача: препараты от давления и витамины. ' +
+      'Помощь нужна срочно, семья живёт далеко от аптеки, поэтому лучше договориться о встрече заранее. ' +
+      'Контакт для связи указан в карточке, звонить можно в любое время после обеда. '.repeat(2);
+    await page.addInitScript(
+      (rows) => {
+        try {
+          Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+        } catch {
+          // ignore
+        }
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+      },
+      [
+        {
+          id: 'local-image-card',
+          city: 'Сунжа',
+          address: 'ул. Очень длинная улица с длинным названием, 123, корпус 4, квартира 56',
+          who: 'Семья с детьми и пожилыми родителями, которой нужна помощь',
+          category: 'medicine',
+          description: longDescription,
+          contact: '',
+          isDemo: false,
+          helpDone: false,
+          hidden: false,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const card = page.locator('#cards .card').first();
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Картинка' })).toBeVisible();
+
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await card.getByRole('button', { name: 'Картинка' }).click();
+
+    const dialog = page.locator('#image-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Карточка адреса' })).toBeVisible();
+    const canvas = page.locator('#address-image-canvas');
+    await expect(canvas).toBeVisible();
+    expect(await canvas.evaluate((node) => [node.width, node.height])).toEqual([1080, 1350]);
+    expect(await page.evaluate(() => typeof window.qrcode)).toBe('function');
+
+    const sample = await canvas.evaluate((node) => {
+      const data = node.getContext('2d').getImageData(0, 0, node.width, node.height).data;
+      let dark = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index] < 90 && data[index + 1] < 90 && data[index + 2] < 90) dark += 1;
+      }
+      return { dark, pngLength: node.toDataURL('image/png').length };
+    });
+    expect(sample.dark).toBeGreaterThan(1000);
+    expect(sample.pngLength).toBeGreaterThan(10000);
+
+    await dialog.locator('label.segmented-option', { hasText: 'Сторис' }).click();
+    await expect(dialog.locator('input[name="imageFormat"][value="story"]')).toBeChecked();
+    expect(await canvas.evaluate((node) => [node.width, node.height])).toEqual([1080, 1920]);
+
+    const [storyDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#image-download').click(),
+    ]);
+    expect(storyDownload.suggestedFilename()).toBe('sadaka-address-story.png');
+    expect(fs.statSync(await storyDownload.path()).size).toBeGreaterThan(2000);
+
+    await dialog.locator('label.segmented-option', { hasText: 'Пост' }).click();
+    expect(await canvas.evaluate((node) => [node.width, node.height])).toEqual([1080, 1350]);
+    const [postShare] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#image-share').click(),
+    ]);
+    expect(postShare.suggestedFilename()).toBe('sadaka-address-post.png');
+    expect(fs.statSync(await postShare.path()).size).toBeGreaterThan(2000);
+
+    await expect(dialog.locator('.image-hint')).toContainText('QR-код');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await dialog.locator('[data-close-dialog]').click();
+    await expect(dialog).toBeHidden();
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
 
     expect(errors).toEqual([]);
   });

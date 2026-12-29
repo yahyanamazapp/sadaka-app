@@ -120,6 +120,8 @@ const state = {
   cityQuerySide: '',
   cityQuerySheet: '',
   newId: null,
+  imageTarget: null,
+  imageFormat: 'post',
   loading: true,
   loadError: false,
   submitting: false,
@@ -1702,6 +1704,7 @@ function buildCard(item) {
   node.querySelector('[data-action="route"]').addEventListener('click', () => openRouteDialog(item));
   node.querySelector('[data-action="copy"]').addEventListener('click', () => handleCopy(item));
   node.querySelector('[data-action="share"]').addEventListener('click', () => handleShare(item));
+  node.querySelector('[data-action="image"]').addEventListener('click', () => openImageDialog(item));
   node.querySelector('[data-action="go-city"]').addEventListener('click', () => openAddressCard(item));
   favoriteButton.addEventListener('click', () => toggleFavorite(item));
   slot('done').addEventListener('click', (event) => toggleHelpDone(item, event.currentTarget));
@@ -1802,6 +1805,498 @@ async function handleShare(item) {
       ? 'Текст скопирован — можно отправить в мессенджере'
       : 'Не удалось скопировать текст. Попробуйте ещё раз.',
   );
+}
+
+/* ---------- Карточка адреса картинкой ---------- */
+
+const IMAGE_PALETTE = Object.freeze({
+  bg: '#f7f6f3',
+  ink: '#0f0f0e',
+  soft: '#3a3935',
+  muted: '#73716a',
+  line: '#dedad2',
+  surface: '#efede8',
+});
+const IMAGE_SERIF = '"New York", "Iowan Old Style", Georgia, "Times New Roman", serif';
+const IMAGE_SANS =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif';
+const IMAGE_MARK_OUTER =
+  'M32 55.6C28.8 51.6 14.6 39.4 14.6 26.4A17.4 17.4 0 0 1 49.4 26.4C49.4 39.4 35.2 51.6 32 55.6Z';
+const IMAGE_MARK_HEART =
+  'M32 35.2C30.4 33.7 22.34 28.4 22.34 23.1C22.34 20.5 24.4 18.4 27.2 18.4C29.7 18.4 31.3 19.9 32 21.75C32.7 19.9 34.3 18.4 36.8 18.4C39.6 18.4 41.66 20.5 41.66 23.1C41.66 28.4 33.6 33.7 32 35.2Z';
+let imageMarkOuterPath = null;
+let imageMarkHeartPath = null;
+const imageQrCache = new Map();
+
+function imageFont(size, weight, family) {
+  return `${weight ? `${weight} ` : ''}${size}px ${family}`;
+}
+
+function imageRoundRect(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function imageLine(ctx, x1, y, x2, color, width = 1.5) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawImageMark(ctx, x, y, size, color) {
+  if (typeof Path2D === 'undefined') return;
+  if (!imageMarkOuterPath) {
+    imageMarkOuterPath = new Path2D(IMAGE_MARK_OUTER);
+    imageMarkHeartPath = new Path2D(IMAGE_MARK_HEART);
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 64, size / 64);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(imageMarkOuterPath);
+  ctx.fill(imageMarkHeartPath);
+  ctx.restore();
+}
+
+function drawImageTracked(ctx, text, x, baseline, spacing, fontStr, color, align = 'left') {
+  ctx.save();
+  ctx.font = fontStr;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const chars = Array.from(String(text));
+  const widths = [];
+  let total = 0;
+  for (const char of chars) {
+    const width = ctx.measureText(char).width;
+    widths.push(width);
+    total += width;
+  }
+  total += spacing * Math.max(0, chars.length - 1);
+  let cursor = x;
+  if (align === 'right') cursor = x - total;
+  else if (align === 'center') cursor = x - total / 2;
+  for (let index = 0; index < chars.length; index += 1) {
+    ctx.fillText(chars[index], cursor, baseline);
+    cursor += widths[index] + spacing;
+  }
+  ctx.restore();
+  return total;
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!value) return [];
+  const lines = [];
+  let line = '';
+  for (let word of value.split(' ')) {
+    if (!word) continue;
+    while (ctx.measureText(word).width > maxWidth && word.length > 1) {
+      let cut = word.length - 1;
+      while (cut > 1 && ctx.measureText(word.slice(0, cut)).width > maxWidth) cut -= 1;
+      if (line) {
+        lines.push(line);
+        line = '';
+      }
+      lines.push(word.slice(0, cut));
+      word = word.slice(cut);
+    }
+    if (!word) continue;
+    const test = line ? `${line} ${word}` : word;
+    if (!line || ctx.measureText(test).width <= maxWidth) {
+      line = test;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function fitCanvasTextBlock(ctx, text, options) {
+  const {
+    maxWidth,
+    maxHeight,
+    startSize,
+    minSize = 12,
+    lineHeightRatio,
+    weight = 400,
+    family = IMAGE_SANS,
+    maxLines = 99,
+  } = options;
+  const value = String(text || '').trim();
+  if (!value) {
+    return { lines: [], size: startSize, lineHeight: 0, height: 0, weight, family };
+  }
+  let last = null;
+  for (let size = startSize; size >= 12; size -= 2) {
+    ctx.font = imageFont(size, weight, family);
+    const lines = wrapCanvasText(ctx, value, maxWidth);
+    const lineHeight = Math.max(1, Math.round(size * lineHeightRatio));
+    const height = lines.length * lineHeight;
+    const block = { lines, size, lineHeight, height, weight, family };
+    last = block;
+    if (size >= minSize) {
+      if (lines.length <= maxLines && height <= maxHeight) return block;
+    } else if (height <= maxHeight) {
+      return block;
+    }
+  }
+  return last;
+}
+
+function drawCanvasTextBlock(ctx, block, x, top, color) {
+  if (!block || block.lines.length === 0) return;
+  ctx.save();
+  ctx.font = imageFont(block.size, block.weight, block.family);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  let baseline = top + Math.round(block.size * 0.82);
+  for (const line of block.lines) {
+    ctx.fillText(line, x, baseline);
+    baseline += block.lineHeight;
+  }
+  ctx.restore();
+}
+
+function drawImageQr(ctx, url, x, y, size) {
+  if (typeof window.qrcode !== 'function') return false;
+  let qr = imageQrCache.get(url);
+  if (!qr) {
+    qr = window.qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    imageQrCache.set(url, qr);
+  }
+  const count = qr.getModuleCount();
+  const cell = Math.floor(size / (count + 8));
+  if (cell < 1) return false;
+  const actual = cell * count;
+  const offsetX = x + Math.floor((size - actual) / 2);
+  const offsetY = y + Math.floor((size - actual) / 2);
+  ctx.save();
+  ctx.fillStyle = IMAGE_PALETTE.ink;
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (qr.isDark(row, col)) {
+        ctx.fillRect(offsetX + col * cell, offsetY + row * cell, cell, cell);
+      }
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
+function imageSiteParts(item) {
+  const url = new URL(shareUrl(item));
+  return {
+    host: url.host,
+    path: url.pathname.replace(/^\/+|\/+$/g, ''),
+  };
+}
+
+function drawAddressImageCard(ctx, item, format) {
+  const isStory = format === 'story';
+  const palette = IMAGE_PALETTE;
+  const W = 1080;
+  const H = isStory ? 1920 : 1350;
+  const M = isStory ? 88 : 72;
+  const contentWidth = W - M * 2;
+
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const headerTop = isStory ? 82 : 62;
+  const markSize = isStory ? 84 : 64;
+  const brandSize = isStory ? 58 : 46;
+  const brandX = M + markSize + (isStory ? 28 : 22);
+  const brandBaseline = headerTop + (isStory ? 60 : 46);
+  drawImageMark(ctx, M, headerTop, markSize, palette.ink);
+  ctx.save();
+  ctx.font = imageFont(brandSize, 400, IMAGE_SERIF);
+  ctx.fillStyle = palette.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('Садака', brandX, brandBaseline);
+  ctx.restore();
+  drawImageTracked(
+    ctx,
+    'ПОМОЩЬ РЯДОМ',
+    brandX + 2,
+    brandBaseline + (isStory ? 34 : 27),
+    isStory ? 3.4 : 2.8,
+    imageFont(isStory ? 15 : 13, 600, IMAGE_SANS),
+    palette.muted,
+  );
+  drawImageTracked(
+    ctx,
+    'РЕСПУБЛИКА ИНГУШЕТИЯ',
+    W - M,
+    brandBaseline,
+    isStory ? 2.8 : 2.3,
+    imageFont(isStory ? 14 : 12, 600, IMAGE_SANS),
+    palette.muted,
+    'right',
+  );
+  imageLine(ctx, M, isStory ? 214 : 170, W - M, palette.line, 1.5);
+
+  const footerY = isStory ? 1824 : 1284;
+  const qrSize = isStory ? 236 : 220;
+  const qrX = M;
+  const qrY = isStory ? 1466 : 1016;
+  const ruleY = qrY - (isStory ? 26 : 20);
+  const contentBottom = ruleY - (isStory ? 22 : 16);
+  const contentTop = isStory ? 268 : 212;
+
+  const categoryLabel = (CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other).toUpperCase();
+  const pillFontSize = isStory ? 15 : 13;
+  const pillPadding = isStory ? 22 : 18;
+  const pillHeight = isStory ? 44 : 36;
+  ctx.save();
+  ctx.font = imageFont(pillFontSize, 600, IMAGE_SANS);
+  const pillWidth = Math.ceil(ctx.measureText(categoryLabel).width) + pillPadding * 2;
+  imageRoundRect(ctx, M, contentTop, pillWidth, pillHeight, pillHeight / 2);
+  ctx.fillStyle = palette.surface;
+  ctx.fill();
+  ctx.strokeStyle = palette.line;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = palette.soft;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(categoryLabel, M + pillPadding, contentTop + pillHeight / 2 + 0.5);
+  ctx.restore();
+
+  let cursorY = contentTop + pillHeight + (isStory ? 34 : 26);
+  const whoBlock = fitCanvasTextBlock(ctx, item.who, {
+    maxWidth: contentWidth,
+    maxHeight: isStory ? 380 : 270,
+    startSize: isStory ? 84 : 64,
+    minSize: isStory ? 40 : 32,
+    lineHeightRatio: 1.06,
+    weight: 400,
+    family: IMAGE_SERIF,
+    maxLines: 3,
+  });
+  drawCanvasTextBlock(ctx, whoBlock, M, cursorY, palette.ink);
+  cursorY += whoBlock.height + (isStory ? 26 : 20);
+
+  const addressBlock = fitCanvasTextBlock(ctx, fullAddress(item), {
+    maxWidth: contentWidth,
+    maxHeight: isStory ? 180 : 130,
+    startSize: isStory ? 36 : 30,
+    minSize: isStory ? 24 : 20,
+    lineHeightRatio: 1.35,
+    weight: 600,
+    family: IMAGE_SANS,
+    maxLines: 3,
+  });
+  drawCanvasTextBlock(ctx, addressBlock, M, cursorY, palette.ink);
+  cursorY += addressBlock.height + (isStory ? 24 : 18);
+
+  const description = item.description.trim();
+  if (description) {
+    const availableHeight = Math.max(60, contentBottom - cursorY);
+    const descriptionBlock = fitCanvasTextBlock(ctx, description, {
+      maxWidth: contentWidth,
+      maxHeight: availableHeight,
+      startSize: isStory ? 34 : 28,
+      minSize: isStory ? 20 : 18,
+      lineHeightRatio: 1.5,
+      weight: 400,
+      family: IMAGE_SANS,
+      maxLines: 99,
+    });
+    drawCanvasTextBlock(ctx, descriptionBlock, M, cursorY, palette.soft);
+  }
+
+  imageLine(ctx, M, ruleY, W - M, palette.line, 1.5);
+  drawImageQr(ctx, shareUrl(item), qrX, qrY, qrSize);
+
+  const site = imageSiteParts(item);
+  const xText = qrX + qrSize + (isStory ? 36 : 32);
+  const centerY = qrY + qrSize / 2;
+  drawImageTracked(
+    ctx,
+    'ОТКРОЙТЕ НА ТЕЛЕФОНЕ',
+    xText,
+    centerY - (isStory ? 62 : 52),
+    isStory ? 2.8 : 2.2,
+    imageFont(isStory ? 14 : 12, 700, IMAGE_SANS),
+    palette.muted,
+  );
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  if (site.path) {
+    ctx.font = imageFont(isStory ? 21 : 18, 500, IMAGE_SANS);
+    ctx.fillStyle = palette.muted;
+    ctx.fillText(site.host, xText, centerY - (isStory ? 8 : 6));
+    ctx.font = imageFont(isStory ? 46 : 40, 400, IMAGE_SERIF);
+    ctx.fillStyle = palette.ink;
+    ctx.fillText(site.path, xText, centerY + (isStory ? 46 : 38));
+  } else {
+    ctx.font = imageFont(isStory ? 30 : 24, 500, IMAGE_SANS);
+    ctx.fillStyle = palette.ink;
+    ctx.fillText(site.host, xText, centerY + 10);
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.font = imageFont(isStory ? 17 : 15, 400, IMAGE_SANS);
+  ctx.fillStyle = palette.muted;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('Помощь оказывается напрямую', W / 2, footerY);
+  ctx.restore();
+}
+
+function showImageError(message) {
+  els.imageError.textContent = message;
+  els.imageError.hidden = !message;
+}
+
+function clearImageError() {
+  showImageError('');
+}
+
+function drawAddressImage() {
+  const item = state.imageTarget;
+  const canvas = els.addressImageCanvas;
+  if (!item || !canvas) return;
+  const format = state.imageFormat === 'story' ? 'story' : 'post';
+  canvas.width = 1080;
+  canvas.height = format === 'story' ? 1920 : 1350;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    showImageError('Не удалось подготовить картинку в этом браузере.');
+    return;
+  }
+  drawAddressImageCard(ctx, item, format);
+  canvas.setAttribute(
+    'aria-label',
+    `Предпросмотр карточки адреса, ${format === 'story' ? 'сторис 1080 на 1920' : 'пост 1080 на 1350'}`,
+  );
+  if (typeof window.qrcode !== 'function') {
+    showImageError('Не удалось загрузить генератор QR-кода. Обновите страницу и попробуйте ещё раз.');
+  } else {
+    clearImageError();
+  }
+}
+
+function openImageDialog(item) {
+  state.imageTarget = item;
+  state.imageFormat = 'post';
+  els.imageDialog.querySelectorAll('input[name="imageFormat"]').forEach((input) => {
+    input.checked = input.value === 'post';
+  });
+  clearImageError();
+  drawAddressImage();
+  openDialog(els.imageDialog);
+}
+
+function imageFileName() {
+  return `sadaka-address-${state.imageFormat === 'story' ? 'story' : 'post'}.png`;
+}
+
+function imageCanvasToBlob(callback) {
+  const canvas = els.addressImageCanvas;
+  if (!canvas) {
+    callback(null);
+    return;
+  }
+  if (canvas.toBlob) {
+    canvas.toBlob(callback, 'image/png');
+    return;
+  }
+  try {
+    const data = canvas.toDataURL('image/png');
+    const binary = atob(data.split(',')[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    callback(new Blob([bytes], { type: 'image/png' }));
+  } catch {
+    callback(null);
+  }
+}
+
+function downloadImageBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function downloadAddressImage() {
+  if (!state.imageTarget) return;
+  clearImageError();
+  imageCanvasToBlob((blob) => {
+    if (!blob) {
+      showImageError('Не удалось создать PNG. Попробуйте ещё раз.');
+      return;
+    }
+    downloadImageBlob(blob, imageFileName());
+  });
+}
+
+function shareAddressImage() {
+  if (!state.imageTarget) return;
+  clearImageError();
+  imageCanvasToBlob(async (blob) => {
+    if (!blob) {
+      showImageError('Не удалось создать PNG. Попробуйте ещё раз.');
+      return;
+    }
+    const name = imageFileName();
+    let file = null;
+    try {
+      file = new File([blob], name, { type: 'image/png' });
+    } catch {
+      file = null;
+    }
+    let canShare = false;
+    if (file && typeof navigator.share === 'function') {
+      try {
+        canShare =
+          typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] });
+      } catch {
+        canShare = false;
+      }
+    }
+    if (canShare) {
+      try {
+        await navigator.share({ files: [file], title: 'Садака — помощь рядом' });
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return;
+      }
+    }
+    downloadImageBlob(blob, name);
+  });
 }
 
 function shareCityUrl(city) {
@@ -2444,6 +2939,7 @@ function allDialogs() {
     els.favoritesDialog,
     els.reportDialog,
     els.feedbackDialog,
+    els.imageDialog,
     els.addDialog,
   ];
 }
@@ -3021,6 +3517,17 @@ function bindEvents() {
     els.errReportReason.hidden = true;
   });
   els.feedbackOpen.addEventListener('click', () => openFeedbackDialog());
+  els.imageDialog.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.name !== 'imageFormat') return;
+    state.imageFormat = target.value === 'story' ? 'story' : 'post';
+    drawAddressImage();
+  });
+  els.imageDialog.addEventListener('close', () => {
+    state.imageTarget = null;
+  });
+  els.imageDownload.addEventListener('click', () => downloadAddressImage());
+  els.imageShare.addEventListener('click', () => shareAddressImage());
   els.shareList.addEventListener('click', () => handleShareList());
   els.feedbackForm.addEventListener('submit', submitFeedback);
   els.feedbackForm.addEventListener('input', handleFeedbackInput);
@@ -3200,6 +3707,11 @@ function cacheElements() {
     'report-error',
     'report-submit',
     'err-report-reason',
+    'image-dialog',
+    'address-image-canvas',
+    'image-download',
+    'image-share',
+    'image-error',
     'feedback-open',
     'feedback-dialog',
     'feedback-form',
