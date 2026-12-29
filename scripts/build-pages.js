@@ -30,6 +30,7 @@ const PUBLIC_FILES = [
   'app.js',
   'admin.js',
   'theme-init.js',
+  'metrika.js',
   'favicon.svg',
   'mark.svg',
   'app-icon.svg',
@@ -41,12 +42,25 @@ const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 const useSupabase = Boolean(supabaseUrl && supabaseAnonKey);
 const withAppIcons = process.env.SADAKA_APP_ICONS === '1';
 
+function normalizeMetrikaId(value) {
+  const id = String(value || '').trim();
+  return /^\d{1,12}$/.test(id) ? id : '';
+}
+
+const metrikaId = normalizeMetrikaId(process.env.YANDEX_METRIKA_ID);
+
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(outDir, 'data'), { recursive: true });
 
 for (const file of PUBLIC_FILES) {
   fs.copyFileSync(path.join(publicDir, file), path.join(outDir, file));
 }
+
+fs.writeFileSync(
+  path.join(outDir, 'metrika-config.js'),
+  `window.SADAKA_METRIKA_ID = ${JSON.stringify(metrikaId)};\n`,
+  'utf8',
+);
 
 const publicVendor = path.join(publicDir, 'vendor');
 if (fs.existsSync(publicVendor)) {
@@ -64,6 +78,7 @@ const buildId = crypto
   .update(fs.readFileSync(path.join(outDir, 'app.js')))
   .update(fs.readFileSync(path.join(outDir, 'styles.css')))
   .update(fs.readFileSync(path.join(outDir, 'index.html')))
+  .update(fs.readFileSync(path.join(outDir, 'metrika-config.js')))
   .digest('hex')
   .slice(0, 10);
 const swPath = path.join(outDir, 'sw.js');
@@ -130,6 +145,8 @@ function versionAssets(html) {
     ['href="favicon.svg"', 'favicon.svg'],
     ['href="styles.css"', 'styles.css'],
     ['src="theme-init.js"', 'theme-init.js'],
+    ['src="metrika-config.js"', 'metrika-config.js'],
+    ['src="metrika.js"', 'metrika.js'],
     ['src="vendor/qrcode.js"', 'vendor/qrcode.js'],
     ['src="app.js"', 'app.js'],
     ['src="admin.js"', 'admin.js'],
@@ -185,3 +202,6 @@ console.log(
   `[sadaka-pages] Общая база: ${useSupabase ? 'Supabase (общие адреса для всех посетителей)' : 'не подключена (адреса сохраняются на устройстве)'}`,
 );
 console.log(`[sadaka-pages] Иконки приложения: ${withAppIcons ? 'подключены' : 'не подключены'}`);
+console.log(
+  `[sadaka-pages] Яндекс Метрика: ${metrikaId ? `счётчик ${metrikaId}` : 'не подключена'}`,
+);

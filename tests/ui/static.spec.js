@@ -2240,4 +2240,40 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(page.locator('#offline-bar')).toBeHidden();
     expect(errors).toEqual([]);
   });
+
+  test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const requests = [];
+    let metrikaConfig = 'window.SADAKA_METRIKA_ID = "";\n';
+
+    await page.route(/\/metrika-config\.js(\?.*)?$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/javascript',
+        body: metrikaConfig,
+      }),
+    );
+    await page.route(/^https:\/\/mc\.yandex\.ru\//, async (route) => {
+      requests.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
+    });
+
+    await page.goto('/sadaka-app/help.html');
+    expect(await page.evaluate(() => typeof window.ym)).toBe('undefined');
+    expect(requests).toEqual([]);
+
+    metrikaConfig = 'window.SADAKA_METRIKA_ID = "12345678";\n';
+    await page.goto('/sadaka-app/help.html');
+    await expect.poll(() => requests.includes('/metrika/tag.js')).toBe(true);
+    const init = await page.evaluate(() => {
+      if (!window.ym || !window.ym.a || !window.ym.a.length) return null;
+      return { id: window.ym.a[0][0], method: window.ym.a[0][1] };
+    });
+    expect(init).toEqual({ id: 12345678, method: 'init' });
+    expect(errors).toEqual([]);
+  });
 });

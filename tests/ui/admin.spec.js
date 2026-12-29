@@ -883,6 +883,7 @@ test.describe('Садака — админ-панель', () => {
     });
 
     await login(page);
+    await expect(page.locator('#admin-metrika-link')).toBeHidden();
     await page.locator('#admin-tabs label.segmented-option', { hasText: 'Посещения' }).click();
     await expect(page.locator('#admin-panel-title')).toHaveText('Посещения');
     await expect(page.locator('#admin-summary')).toHaveText('Всего посещений: 52 · сегодня: 7');
@@ -890,6 +891,10 @@ test.describe('Садака — админ-панель', () => {
     await expect(page.locator('#admin-export')).toBeHidden();
     await expect(page.locator('#admin-backup')).toBeHidden();
     await expect(page.locator('#admin-stale-filter')).toBeHidden();
+    const metrikaLink = page.locator('#admin-metrika-link');
+    await expect(metrikaLink).toBeVisible();
+    await expect(metrikaLink).toHaveAttribute('href', 'https://metrika.yandex.ru/');
+    await expect(metrikaLink).toHaveAttribute('target', '_blank');
 
     const chart = page.locator('.admin-chart--visits');
     await expect(chart.locator('.admin-chart-col')).toHaveCount(14);

@@ -333,6 +333,7 @@ function resetTab() {
   els.exportButton.hidden = false;
   els.backupButton.hidden = false;
   els.staleFilter.hidden = false;
+  els.metrikaLink.hidden = true;
   els.staleFilter.setAttribute('aria-pressed', 'false');
   els.list.className = 'admin-list';
   els.title.textContent = 'Адреса';
@@ -464,6 +465,7 @@ function setTab(tab) {
   els.exportButton.hidden = !addressesTab;
   els.backupButton.hidden = !addressesTab;
   els.staleFilter.hidden = !addressesTab;
+  els.metrikaLink.hidden = tab !== 'visits';
   els.list.className =
     tab === 'addresses'
       ? 'admin-list'
@@ -2558,6 +2560,7 @@ function cacheElements() {
   els.exportButton = byId('admin-export');
   els.backupButton = byId('admin-backup');
   els.staleFilter = byId('admin-stale-filter');
+  els.metrikaLink = byId('admin-metrika-link');
   els.feedbackCount = byId('admin-feedback-count');
   els.refresh = byId('admin-refresh');
   els.list = byId('admin-list');

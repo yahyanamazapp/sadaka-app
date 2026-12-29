@@ -34,6 +34,9 @@ jobs:
           SUPABASE_URL: https://pjypbhxdlecezkahpaem.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_MmFTtZEvBBa9BPpPTwGl2A_LhM82qdq
           SADAKA_APP_ICONS: '1'
+          # Номер счётчика Яндекс Метрики: задаётся переменной репозитория
+          # Actions (Settings → Secrets and variables → Actions → Variables).
+          YANDEX_METRIKA_ID: ${{ vars.YANDEX_METRIKA_ID || secrets.YANDEX_METRIKA_ID }}
         run: node scripts/build-pages.js
 
       - name: Build PNG icons

@@ -9,20 +9,29 @@ const { SETTLEMENTS, findSettlement } = require('./settlements');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_POSTS = 15;
 const WINDOW_MS = 10 * 60 * 1000;
+const METRIKA_ORIGINS = 'https://mc.yandex.ru https://mc.yandex.com';
 
-function contentSecurityPolicy() {
-  return [
+function normalizeMetrikaId(value) {
+  const id = String(value || '').trim();
+  return /^\d{1,12}$/.test(id) ? id : '';
+}
+
+function contentSecurityPolicy({ metrika = false } = {}) {
+  const yandex = metrika ? ` ${METRIKA_ORIGINS}` : '';
+  const directives = [
     "default-src 'self'",
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    "img-src 'self' data:",
+    `img-src 'self' data:${yandex}`,
     "style-src 'self'",
-    "script-src 'self'",
-    "connect-src 'self'",
+    `script-src 'self'${yandex}`,
+    `connect-src 'self'${yandex}`,
     "font-src 'self'",
-  ].join('; ');
+  ];
+  if (metrika) directives.push(`frame-src 'self' ${METRIKA_ORIGINS}`);
+  return directives.join('; ');
 }
 
 function rateLimiter({ max = MAX_POSTS, windowMs = WINDOW_MS } = {}) {
@@ -52,13 +61,17 @@ function rateLimiter({ max = MAX_POSTS, windowMs = WINDOW_MS } = {}) {
   };
 }
 
-function createApp({ store, storage }) {
+function createApp({ store, storage, env = process.env }) {
+  const metrikaId = normalizeMetrikaId(env.YANDEX_METRIKA_ID);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
   app.use((req, res, next) => {
-    res.setHeader('Content-Security-Policy', contentSecurityPolicy());
+    res.setHeader(
+      'Content-Security-Policy',
+      contentSecurityPolicy({ metrika: Boolean(metrikaId) }),
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -76,6 +89,13 @@ function createApp({ store, storage }) {
   app.get('/healthz', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, storage: storage.mode });
+  });
+
+  app.get('/metrika-config.js', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('application/javascript').send(
+      `window.SADAKA_METRIKA_ID = ${JSON.stringify(metrikaId)};\n`,
+    );
   });
 
   app.get('/api/addresses', async (req, res, next) => {

@@ -284,3 +284,54 @@ test('статика отдаётся с корректными типами и 
   const missingPage = await fetch(`${baseUrl}/no-such-page`);
   assert.equal(missingPage.status, 404);
 });
+
+test('Яндекс Метрика подключается по номеру из окружения и разрешена в CSP', async () => {
+  const listen = (app) =>
+    new Promise((resolve) => {
+      const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+  const plainServer = await listen(
+    createApp({
+      store,
+      storage: { mode: 'file', persistent: false },
+      env: {},
+    }),
+  );
+  const metrikaServer = await listen(
+    createApp({
+      store,
+      storage: { mode: 'file', persistent: false },
+      env: { YANDEX_METRIKA_ID: '12345678' },
+    }),
+  );
+  try {
+    const plainBase = `http://127.0.0.1:${plainServer.address().port}`;
+    const metrikaBase = `http://127.0.0.1:${metrikaServer.address().port}`;
+
+    const plainConfig = await fetch(`${plainBase}/metrika-config.js`);
+    assert.equal(plainConfig.status, 200);
+    assert.match(plainConfig.headers.get('content-type') || '', /javascript/);
+    assert.equal(await plainConfig.text(), 'window.SADAKA_METRIKA_ID = "";\n');
+    const plainHome = await fetch(`${plainBase}/`);
+    const plainCsp = plainHome.headers.get('content-security-policy') || '';
+    assert.doesNotMatch(plainCsp, /mc\.yandex\.ru/);
+    await plainHome.text();
+
+    const config = await fetch(`${metrikaBase}/metrika-config.js`);
+    assert.equal(config.status, 200);
+    assert.match(config.headers.get('content-type') || '', /javascript/);
+    assert.equal(await config.text(), 'window.SADAKA_METRIKA_ID = "12345678";\n');
+    const home = await fetch(`${metrikaBase}/`);
+    const csp = home.headers.get('content-security-policy') || '';
+    await home.text();
+    for (const directive of ['script-src', 'img-src', 'connect-src', 'frame-src']) {
+      const line = csp.split('; ').find((part) => part.startsWith(`${directive} `));
+      assert.ok(line, `нет директивы ${directive}`);
+      assert.match(line, /https:\/\/mc\.yandex\.ru/);
+      assert.match(line, /https:\/\/mc\.yandex\.com/);
+    }
+  } finally {
+    await new Promise((resolve) => plainServer.close(resolve));
+    await new Promise((resolve) => metrikaServer.close(resolve));
+  }
+});

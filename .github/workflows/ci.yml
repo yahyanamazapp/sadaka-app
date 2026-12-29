@@ -34,6 +34,7 @@ jobs:
           node --check tests/static-server.js
           node --check public/app.js
           node --check public/admin.js
+          node --check public/metrika.js
           node --check public/theme-init.js
 
       - name: API tests
