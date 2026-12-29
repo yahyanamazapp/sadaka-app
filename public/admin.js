@@ -63,6 +63,7 @@ const state = {
   onlyStale: false,
   tab: 'addresses',
   query: '',
+  reportsQuery: '',
   pendingDelete: null,
   editingItem: null,
   materials: { format: 'poster', city: '' },
@@ -337,10 +338,14 @@ function resetTab() {
   state.visitsPeriod = DEFAULT_VISITS_PERIOD;
   state.backupData = null;
   state.onlyStale = false;
+  state.reportsQuery = '';
   state.materials = { format: 'poster', city: '' };
   const radio = els.tabs.querySelector('input[name="adminTab"][value="addresses"]');
   if (radio) radio.checked = true;
   els.toolbar.hidden = false;
+  els.search.placeholder = 'Поиск по городу, адресу или описанию';
+  els.search.setAttribute('aria-label', 'Поиск по адресам');
+  els.search.value = state.query;
   els.exportButton.hidden = false;
   els.backupButton.hidden = false;
   els.staleFilter.hidden = false;
@@ -356,6 +361,7 @@ function leavePanel(message) {
   state.password = '';
   state.addresses = [];
   state.query = '';
+  state.reportsQuery = '';
   state.pendingDelete = null;
   state.editingItem = null;
   els.search.value = '';
@@ -473,7 +479,14 @@ function setTab(tab) {
   const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
   if (radio) radio.checked = true;
   const addressesTab = tab === 'addresses';
-  els.toolbar.hidden = !addressesTab;
+  const reportsTab = tab === 'reports';
+  els.toolbar.hidden = !addressesTab && !reportsTab;
+  els.search.placeholder = reportsTab
+    ? 'Поиск по городу, адресу, кто нуждается, причине или комментарию'
+    : 'Поиск по городу, адресу или описанию';
+  els.search.setAttribute('aria-label', reportsTab ? 'Поиск по жалобам' : 'Поиск по адресам');
+  if (reportsTab) els.search.value = state.reportsQuery;
+  else if (addressesTab) els.search.value = state.query;
   els.exportButton.hidden = !addressesTab;
   els.backupButton.hidden = !addressesTab;
   els.staleFilter.hidden = !addressesTab;
@@ -542,6 +555,25 @@ function matchesQuery(item, query) {
     .join(' ')
     .toLocaleLowerCase('ru-RU');
   return haystack.includes(query);
+}
+
+function matchesReportQuery(item, query) {
+  if (!query) return true;
+  const reportText = (Array.isArray(item.reports) ? item.reports : []).map((report) => {
+    const reason = REASON_LABELS[report.reason] || REASON_LABELS.other;
+    return `${reason} ${report.comment || ''}`;
+  });
+  const haystack = [item.city, item.address, item.who, ...reportText]
+    .join(' ')
+    .toLocaleLowerCase('ru-RU');
+  return haystack.includes(query);
+}
+
+function resetReportsSearch() {
+  state.reportsQuery = '';
+  els.search.value = '';
+  renderPanel();
+  els.search.focus({ preventScroll: true });
 }
 
 function filteredAddresses() {
@@ -626,8 +658,12 @@ function renderReports() {
   }
 
   const reports = state.reports;
+  const query = state.reportsQuery.trim().toLocaleLowerCase('ru-RU');
+  const matching = query ? reports.filter((item) => matchesReportQuery(item, query)) : reports;
   els.summary.textContent =
-    reports.length === 0 ? 'Нет адресов на проверке' : `${countAddresses(reports.length)} на проверке`;
+    reports.length === 0
+      ? 'Нет адресов на проверке'
+      : `${countAddresses(matching.length)} на проверке`;
   els.list.replaceChildren();
 
   if (reports.length === 0) {
@@ -639,10 +675,21 @@ function renderReports() {
     return;
   }
 
+  if (matching.length === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Ничего не найдено';
+    els.emptyText.textContent = 'Попробуйте изменить запрос.';
+    els.emptyAction.textContent = 'Сбросить поиск';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
+
   els.empty.hidden = true;
+  els.emptyAction.hidden = true;
   els.list.hidden = false;
   const fragment = document.createDocumentFragment();
-  for (const item of reports) fragment.appendChild(buildReportItem(item));
+  for (const item of matching) fragment.appendChild(buildReportItem(item));
   els.list.appendChild(fragment);
 }
 
@@ -2560,7 +2607,18 @@ function bindEvents() {
   els.logout.addEventListener('click', () => leavePanel());
   els.refresh.addEventListener('click', () => loadCurrent());
   window.addEventListener('afterprint', cleanupMaterialsPrint);
-  els.emptyAction.addEventListener('click', () => loadCurrent());
+  els.emptyAction.addEventListener('click', () => {
+    if (
+      state.tab === 'reports' &&
+      state.reportsLoaded &&
+      !state.reportsError &&
+      state.reportsQuery.trim()
+    ) {
+      resetReportsSearch();
+      return;
+    }
+    loadCurrent();
+  });
   els.exportButton.addEventListener('click', () => exportCsv());
   els.backupButton.addEventListener('click', () => openBackupDialog());
   els.backupDownload.addEventListener('click', () => downloadBackup());
@@ -2581,7 +2639,8 @@ function bindEvents() {
   });
 
   els.search.addEventListener('input', () => {
-    state.query = els.search.value;
+    if (state.tab === 'reports') state.reportsQuery = els.search.value;
+    else state.query = els.search.value;
     renderPanel();
   });
 

@@ -484,7 +484,11 @@ test.describe('Садака — админ-панель', () => {
     await page.locator('#admin-tabs label.segmented-option', { hasText: 'Жалобы' }).click();
     await expect(page.locator('#admin-panel-title')).toHaveText('Жалобы');
     await expect(page.locator('#admin-summary')).toHaveText('2 адреса на проверке');
-    await expect(page.locator('#admin-toolbar')).toBeHidden();
+    await expect(page.locator('#admin-toolbar')).toBeVisible();
+    await expect(page.locator('#admin-search')).toHaveAttribute(
+      'placeholder',
+      'Поиск по городу, адресу, кто нуждается, причине или комментарию',
+    );
     await expect(page.locator('#admin-export')).toBeHidden();
     const reportItems = page.locator('#admin-list .admin-report-item');
     await expect(reportItems).toHaveCount(2);
@@ -543,6 +547,81 @@ test.describe('Садака — админ-панель', () => {
     expect(updatedRow).toBe(
       `Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026;${futureDisplay};Нет`,
     );
+
+    expect(errors).toEqual([]);
+  });
+
+  test('поиск по жалобам в админ-панели', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const reportRequests = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/rpc/admin_list_reports')) reportRequests.push(request.url());
+    });
+    await setupAdminMock(page);
+    await login(page);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Жалобы' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Жалобы');
+    const search = page.locator('#admin-search');
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAttribute(
+      'placeholder',
+      'Поиск по городу, адресу, кто нуждается, причине или комментарию',
+    );
+    const items = page.locator('#admin-list .admin-report-item');
+    await expect(items).toHaveCount(2);
+    await expect(page.locator('#admin-summary')).toHaveText('2 адреса на проверке');
+    await expect.poll(() => reportRequests.length).toBe(1);
+
+    const searches = [
+      ['сунжа', 'ул. Общая, 5'],
+      ['общая', 'ул. Общая, 5'],
+      ['пяти', 'Семья из пяти человек'],
+      ['спам', 'Спам или ошибка'],
+      ['не существует', 'Адрес не существует'],
+      ['номер', 'Ошибка в номере дома.'],
+      ['назрань', 'ул. Скрытая, 1'],
+      ['скрытая', 'ул. Скрытая, 1'],
+      ['скрытый', 'Скрытый адрес'],
+      ['проверьте', 'Проверьте адрес.'],
+    ];
+    for (const [query, expected] of searches) {
+      await search.fill(query);
+      await expect(items).toHaveCount(1);
+      await expect(items.first()).toContainText(expected);
+      await expect(page.locator('#admin-summary')).toHaveText('1 адрес на проверке');
+    }
+    expect(reportRequests).toHaveLength(1);
+
+    await search.fill('нет такого');
+    await expect(items).toHaveCount(0);
+    await expect(page.locator('#admin-summary')).toHaveText('0 адресов на проверке');
+    const empty = page.locator('#admin-empty');
+    await expect(empty).toBeVisible();
+    await expect(page.locator('#admin-empty-title')).toHaveText('Ничего не найдено');
+    await expect(page.locator('#admin-empty-action')).toBeVisible();
+    await expect(page.locator('#admin-empty-action')).toHaveText('Сбросить поиск');
+    await page.locator('#admin-empty-action').click();
+    await expect(search).toHaveValue('');
+    await expect(page.locator('#admin-summary')).toHaveText('2 адреса на проверке');
+    await expect(items).toHaveCount(2);
+    await expect(empty).toBeHidden();
+
+    await search.fill('общая');
+    await expect(items).toHaveCount(1);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Адреса' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Адреса');
+    await expect(search).toHaveValue('');
+    await search.fill('скрыт');
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(1);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Жалобы' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Жалобы');
+    await expect(search).toHaveValue('общая');
+    await expect(items).toHaveCount(1);
+    expect(reportRequests).toHaveLength(1);
 
     expect(errors).toEqual([]);
   });
