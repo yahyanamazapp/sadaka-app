@@ -1065,4 +1065,169 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('заметка к адресу: только на устройстве, изменение, избранное, офлайн и удаление', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.addInitScript((rows) => {
+      if (!window.localStorage.getItem('sadaka.localAddresses.v1')) {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+      }
+    }, [
+      {
+        id: 'local-note',
+        city: 'Сунжа',
+        address: 'ул. Заметная, 7',
+        who: 'Семья для заметки',
+        category: 'food',
+        description: 'Нужны продукты для семьи на неделю.',
+        contact: '',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    let card = page.locator('#cards .card', { hasText: 'ул. Заметная, 7' });
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('[data-slot="note-row"]')).toBeHidden();
+    await expect(card.locator('[data-action="note"]')).toHaveText('Заметка');
+
+    await card.locator('[data-action="note"]').click();
+    const dialog = page.locator('#note-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Заметка к адресу' })).toBeVisible();
+    await expect(dialog.locator('#note-target')).toContainText('Сунжа, ул. Заметная, 7');
+    await expect(dialog.locator('#note-target')).toContainText('Семья для заметки');
+    await expect(dialog.getByRole('button', { name: 'Удалить' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Сохранить' })).toBeVisible();
+    await expect(dialog.locator('#note-delete')).toBeDisabled();
+    await expect(dialog.locator('#note-counter')).toHaveText('0 / 300');
+
+    const tooLong = 'а'.repeat(301);
+    await dialog.locator('#note-text').fill(tooLong);
+    await expect(dialog.locator('#note-counter')).toHaveText('301 / 300');
+    await dialog.locator('#note-save').click();
+    await expect(dialog.locator('#err-note-text')).toBeVisible();
+    await expect(dialog.locator('#err-note-text')).toHaveText(
+      'Заметка слишком длинная (до 300 символов).',
+    );
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.notes.v1'))).toBeNull();
+
+    const note = 'Позвонить в пятницу\nНужна помощь с доставкой';
+    await dialog.locator('#note-text').fill(note);
+    await expect(dialog.locator('#note-counter')).toHaveText(`${note.length} / 300`);
+    await expect(dialog.locator('#err-note-text')).toBeHidden();
+    await dialog.locator('#note-save').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка сохранена');
+
+    card = page.locator('#cards .card', { hasText: 'ул. Заметная, 7' });
+    await expect(card.locator('[data-slot="note-row"]')).toBeVisible();
+    await expect(card.locator('.card-description + .card-note')).toHaveCount(1);
+    await expect(card.locator('.card-note-label')).toHaveText('Моя заметка');
+    expect(await card.locator('[data-slot="note-text"]').textContent()).toBe(note);
+    await expect(card.locator('[data-action="note-edit"]')).toHaveText('Изменить');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual({
+      'local-note': note,
+    });
+
+    // Пометка в избранном
+    await card.getByRole('button', { name: 'В избранное' }).click();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    await expect(favorites.locator('.favorite-item')).toHaveCount(1);
+    await expect(favorites.locator('.favorite-item-note')).toBeVisible();
+    await expect(favorites.locator('.favorite-item-note')).toContainText('Моя заметка');
+    await page.keyboard.press('Escape');
+    await expect(favorites).toBeHidden();
+
+    // Изменение заметки
+    await card.locator('[data-action="note-edit"]').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#note-text')).toHaveValue(note);
+    await expect(dialog.locator('#note-delete')).toBeEnabled();
+    const updated = 'Созвонились — помочь в субботу';
+    await dialog.locator('#note-text').fill(updated);
+    await dialog.locator('#note-save').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка сохранена');
+    await expect(card.locator('[data-slot="note-text"]')).toHaveText(updated);
+
+    // Заметка остаётся после перезагрузки и работает офлайн
+    await page.reload();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    card = page.locator('#cards .card', { hasText: 'ул. Заметная, 7' });
+    await expect(card.locator('[data-slot="note-row"]')).toBeVisible();
+    await expect(card.locator('[data-slot="note-text"]')).toHaveText(updated);
+
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(card.locator('[data-slot="note-row"]')).toBeVisible();
+    await card.locator('[data-action="note"]').click();
+    await expect(dialog).toBeVisible();
+    const offlineNote = 'Заметка в офлайне: помочь в воскресенье';
+    await dialog.locator('#note-text').fill(offlineNote);
+    await dialog.locator('#note-save').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка сохранена');
+    await expect(card.locator('[data-slot="note-text"]')).toHaveText(offlineNote);
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    await page.reload();
+    card = page.locator('#cards .card', { hasText: 'ул. Заметная, 7' });
+    await expect(card.locator('[data-slot="note-text"]')).toHaveText(offlineNote);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // У удалённого адреса заметка не показывается, а при восстановлении возвращается
+    await page.evaluate(() => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1'));
+      list[0].hidden = true;
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+    });
+    await page.reload();
+    await expect(page.locator('#cards .card')).toHaveCount(0);
+    await expect(page.locator('.card-note')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual({
+      'local-note': offlineNote,
+    });
+    await page.evaluate(() => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1'));
+      list[0].hidden = false;
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+    });
+    await page.reload();
+    card = page.locator('#cards .card', { hasText: 'ул. Заметная, 7' });
+    await expect(card.locator('[data-slot="note-text"]')).toHaveText(offlineNote);
+
+    // Удаление заметки
+    await card.locator('[data-action="note-edit"]').click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#note-delete').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Заметка удалена');
+    await expect(card.locator('[data-slot="note-row"]')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.notes.v1'))).toBeNull();
+    await page.locator('#favorites-open').click();
+    await expect(favorites).toBeVisible();
+    await expect(favorites.locator('.favorite-item')).toHaveCount(1);
+    await expect(favorites.locator('.favorite-item-note')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(favorites).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
 });

@@ -23,10 +23,13 @@ const STORAGE_KEYS = Object.freeze({
   myCity: 'sadaka.myCity.v1',
   hiddenDemos: 'sadaka.hiddenDemos',
   favorites: 'sadaka.favorites.v1',
+  notes: 'sadaka.notes.v1',
   deviceId: 'sadaka.deviceId.v1',
   sharedCache: 'sadaka.sharedCache.v1',
   settlementsCache: 'sadaka.settlementsCache.v1',
 });
+
+const NOTE_MAX_LENGTH = 300;
 
 const THEME_COLORS = Object.freeze({
   light: '#f7f6f3',
@@ -112,6 +115,8 @@ const state = {
   searchScope: 'city',
   hiddenDemos: new Set(),
   favorites: [],
+  notes: {},
+  noteTarget: null,
   doneOpen: false,
   reportTarget: null,
   duplicateTarget: null,
@@ -570,6 +575,62 @@ function saveFavorites() {
 
 function isFavorite(id) {
   return state.favorites.some((item) => item.id === id);
+}
+
+/* ---------- Заметки к адресам ---------- */
+
+function readNotes() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.notes);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const notes = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      if (typeof value !== 'string') continue;
+      const text = value.trim().slice(0, NOTE_MAX_LENGTH);
+      if (text) notes[id] = text;
+    }
+    return notes;
+  } catch {
+    return {};
+  }
+}
+
+function saveNotes() {
+  try {
+    if (Object.keys(state.notes).length === 0) {
+      window.localStorage.removeItem(STORAGE_KEYS.notes);
+    } else {
+      window.localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(state.notes));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getAddressNote(id) {
+  return typeof state.notes[id] === 'string' ? state.notes[id] : '';
+}
+
+function setAddressNote(id, text) {
+  const previous = state.notes[id];
+  const value = String(text || '').trim().slice(0, NOTE_MAX_LENGTH);
+  if (value) state.notes[id] = value;
+  else delete state.notes[id];
+  if (saveNotes()) return true;
+  if (previous) state.notes[id] = previous;
+  else delete state.notes[id];
+  return false;
+}
+
+function removeAddressNote(id) {
+  const previous = state.notes[id];
+  delete state.notes[id];
+  if (saveNotes()) return true;
+  if (previous) state.notes[id] = previous;
+  return false;
 }
 
 let memoryDeviceId = '';
@@ -1778,6 +1839,16 @@ function buildCard(item) {
   slot('address').textContent = item.address;
   slot('description').textContent = item.description;
 
+  const note = getAddressNote(item.id);
+  const noteRow = slot('note-row');
+  if (note) {
+    noteRow.hidden = false;
+    slot('note-text').textContent = note;
+  } else {
+    noteRow.hidden = true;
+    slot('note-text').textContent = '';
+  }
+
   const contactRow = slot('contact-row');
   const contact = item.contact.trim();
   const phone = contact ? extractPhone(contact) : null;
@@ -1884,6 +1955,8 @@ function buildCard(item) {
   node.querySelector('[data-action="copy"]').addEventListener('click', () => handleCopy(item));
   node.querySelector('[data-action="share"]').addEventListener('click', () => handleShare(item));
   node.querySelector('[data-action="image"]').addEventListener('click', () => openImageDialog(item));
+  node.querySelector('[data-action="note"]').addEventListener('click', () => openNoteDialog(item));
+  node.querySelector('[data-action="note-edit"]').addEventListener('click', () => openNoteDialog(item));
   node.querySelector('[data-action="go-city"]').addEventListener('click', () => openAddressCard(item));
   favoriteButton.addEventListener('click', () => toggleFavorite(item));
   slot('done').addEventListener('click', (event) => toggleHelpDone(item, event.currentTarget));
@@ -2644,7 +2717,14 @@ function renderFavorites() {
     });
     actions.appendChild(go);
 
-    node.append(head, address, meta, actions);
+    node.append(head, address);
+    if (getAddressNote(item.id)) {
+      const noteMark = document.createElement('p');
+      noteMark.className = 'favorite-item-note';
+      noteMark.append(createIcon('#i-note', 'icon icon--xs'), document.createTextNode('Моя заметка'));
+      node.appendChild(noteMark);
+    }
+    node.append(meta, actions);
     fragment.appendChild(node);
   }
   els.favoritesList.appendChild(fragment);
@@ -2652,6 +2732,93 @@ function renderFavorites() {
 
 function goToFavorite(item) {
   openAddressCard(item);
+}
+
+/* ---------- Заметка к адресу ---------- */
+
+function updateNoteCounter() {
+  const length = els.noteText.value.length;
+  els.noteCounter.textContent = `${length} / ${NOTE_MAX_LENGTH}`;
+  els.noteCounter.classList.toggle('counter--over', length > NOTE_MAX_LENGTH);
+}
+
+function clearNoteError() {
+  els.errNoteText.textContent = '';
+  els.errNoteText.hidden = true;
+  els.noteText.removeAttribute('aria-invalid');
+  els.noteText.closest('.form-field')?.classList.remove('has-error');
+}
+
+function openNoteDialog(item) {
+  state.noteTarget = item;
+  els.noteTarget.replaceChildren();
+  const address = document.createElement('span');
+  address.className = 'note-target-address';
+  address.textContent = fullAddress(item);
+  const who = document.createElement('span');
+  who.className = 'note-target-who';
+  who.textContent = item.who;
+  els.noteTarget.append(address, who);
+  const existing = getAddressNote(item.id);
+  els.noteText.value = existing;
+  els.noteDelete.disabled = !existing;
+  clearNoteError();
+  updateNoteCounter();
+  openDialog(els.noteDialog);
+}
+
+function handleNoteInput() {
+  updateNoteCounter();
+  if (els.noteText.value.length <= NOTE_MAX_LENGTH) clearNoteError();
+}
+
+function saveCurrentNote() {
+  if (!state.noteTarget) return;
+  const raw = els.noteText.value;
+  if (raw.length > NOTE_MAX_LENGTH) {
+    els.errNoteText.textContent = `Заметка слишком длинная (до ${NOTE_MAX_LENGTH} символов).`;
+    els.errNoteText.hidden = false;
+    els.noteText.setAttribute('aria-invalid', 'true');
+    els.noteText.closest('.form-field')?.classList.add('has-error');
+    els.noteText.focus({ preventScroll: true });
+    return;
+  }
+  const id = state.noteTarget.id;
+  const text = raw.trim();
+  const had = Boolean(getAddressNote(id));
+  if (!text && !had) {
+    closeDialog(els.noteDialog);
+    return;
+  }
+  const saved = text ? setAddressNote(id, text) : removeAddressNote(id);
+  if (!saved) {
+    showToast('Не удалось сохранить заметку на этом устройстве.');
+    return;
+  }
+  closeDialog(els.noteDialog);
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast(text ? 'Заметка сохранена' : 'Заметка удалена');
+}
+
+function submitNote(event) {
+  event.preventDefault();
+  saveCurrentNote();
+}
+
+function deleteCurrentNote() {
+  if (!state.noteTarget) return;
+  const id = state.noteTarget.id;
+  if (!getAddressNote(id)) return;
+  const saved = removeAddressNote(id);
+  if (!saved) {
+    showToast('Не удалось удалить заметку на этом устройстве.');
+    return;
+  }
+  closeDialog(els.noteDialog);
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast('Заметка удалена');
 }
 
 /* ---------- Актуальность адреса ---------- */
@@ -3123,6 +3290,7 @@ function allDialogs() {
     els.themeDialog,
     els.favoritesDialog,
     els.reportDialog,
+    els.noteDialog,
     els.feedbackDialog,
     els.imageDialog,
     els.addDialog,
@@ -3701,6 +3869,12 @@ function bindEvents() {
     els.errReportReason.textContent = '';
     els.errReportReason.hidden = true;
   });
+  els.noteForm.addEventListener('submit', submitNote);
+  els.noteForm.addEventListener('input', handleNoteInput);
+  els.noteDelete.addEventListener('click', deleteCurrentNote);
+  els.noteDialog.addEventListener('close', () => {
+    state.noteTarget = null;
+  });
   els.feedbackOpen.addEventListener('click', () => openFeedbackDialog());
   els.imageDialog.addEventListener('change', (event) => {
     const target = event.target;
@@ -3898,6 +4072,14 @@ function cacheElements() {
     'report-error',
     'report-submit',
     'err-report-reason',
+    'note-dialog',
+    'note-form',
+    'note-target',
+    'note-text',
+    'note-counter',
+    'note-delete',
+    'note-save',
+    'err-note-text',
     'image-dialog',
     'address-image-canvas',
     'image-download',
@@ -3958,6 +4140,7 @@ function init() {
   cacheElements();
   state.hiddenDemos = readHiddenDemos();
   state.favorites = readFavorites();
+  state.notes = readNotes();
   state.myCity = readMyCity();
   state.offline = !navigator.onLine;
   initTheme();

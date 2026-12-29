@@ -4157,6 +4157,147 @@ dialog.sheet::backdrop {
   }
 }
 
+/* Заметка к адресу */
+
+.card-note {
+  margin: 0 0 16px;
+  padding: 10px 12px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--radius);
+}
+
+.card-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.card-note-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.card-note-label .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.card-note-edit {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.card-note-text {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.note-target {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  line-height: 1.4;
+}
+
+.note-target-address {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.note-target-who {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.note-textarea {
+  min-height: 132px;
+}
+
+.note-foot {
+  gap: 8px;
+}
+
+.note-foot .button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.note-foot .button--primary {
+  min-width: 0;
+}
+
+.counter--over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.favorite-item .favorite-item-note {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.favorite-item-note .icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media screen {
+  html[data-font="large"] .card-note-label,
+  html[data-font="large"] .favorite-item .favorite-item-note {
+    font-size: 12.5px;
+  }
+
+  html[data-font="large"] .card-note-text {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .card-note-edit {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .note-target-address {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .note-target-who {
+    font-size: 15px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

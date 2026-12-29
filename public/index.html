@@ -156,6 +156,11 @@
       <circle cx="8.5" cy="9.5" r="1.5"/>
       <path d="M4 17l5-5 4 4 3-3 4 4"/>
     </symbol>
+    <symbol id="i-note" viewBox="0 0 24 24">
+      <path d="M6 3.5h8l4 4V20.5H6z"/>
+      <path d="M14 3.5V8h4"/>
+      <path d="M9 12h6M9 15.5h5"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
@@ -591,6 +596,39 @@
     </form>
   </dialog>
 
+  <!-- Заметка к адресу -->
+  <dialog class="sheet sheet--compact note-sheet" id="note-dialog" aria-labelledby="note-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Только на этом устройстве</p>
+        <h2 class="sheet-title" id="note-dialog-title">Заметка к адресу</h2>
+        <p class="note-target" id="note-target"></p>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <form class="add-form" id="note-form" novalidate>
+      <div class="sheet-body">
+        <div class="form-field">
+          <label class="label" for="note-text">Моя заметка</label>
+          <textarea class="input textarea note-textarea" id="note-text" name="note" rows="5" placeholder="Например: созвониться в пятницу или помочь с доставкой" aria-describedby="note-hint note-counter err-note-text"></textarea>
+          <div class="hint-row">
+            <p class="hint" id="note-hint">Видна только вам на этом устройстве. До 300 символов.</p>
+            <p class="counter" id="note-counter" aria-hidden="true">0 / 300</p>
+          </div>
+          <p class="field-error" id="err-note-text" hidden></p>
+        </div>
+      </div>
+      <div class="sheet-foot note-foot">
+        <button class="button button--ghost" id="note-delete" type="button">Удалить</button>
+        <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>
+        <button class="button button--primary" id="note-save" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Карточка адреса картинкой -->
   <dialog class="sheet sheet--compact image-sheet" id="image-dialog" aria-labelledby="image-dialog-title">
     <div class="sheet-grab" aria-hidden="true"></div>
@@ -797,6 +835,16 @@
         <span data-slot="address"></span>
       </p>
       <p class="card-description" data-slot="description"></p>
+      <div class="card-note" data-slot="note-row" hidden>
+        <div class="card-note-head">
+          <span class="card-note-label">
+            <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-note"></use></svg>
+            <span>Моя заметка</span>
+          </span>
+          <button class="text-button card-note-edit" type="button" data-action="note-edit">Изменить</button>
+        </div>
+        <p class="card-note-text" data-slot="note-text"></p>
+      </div>
       <p class="card-needed" data-slot="needed-row" hidden>
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg>
         <span data-slot="needed"></span>
@@ -839,6 +887,10 @@
         <button class="text-button card-tool" type="button" data-action="image">
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-image"></use></svg>
           <span>Картинка</span>
+        </button>
+        <button class="text-button card-tool" type="button" data-action="note">
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-note"></use></svg>
+          <span>Заметка</span>
         </button>
         <button class="text-button card-tool" type="button" data-action="favorite" data-slot="favorite" aria-pressed="false">
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
