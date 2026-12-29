@@ -1230,4 +1230,193 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('сортировка списка: порядок, фильтры, «Везде», сохранение и офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const shift = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return fmt(d);
+    };
+    const isoAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+    const base = {
+      category: 'food',
+      description: 'Продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      createdAt: isoAgo(1),
+      neededUntil: '',
+    };
+    const seeded = [
+      {
+        ...base,
+        id: 'local-sort-old',
+        city: 'Сунжа',
+        address: 'ул. Старая, 1',
+        who: 'Старый адрес',
+        createdAt: isoAgo(10),
+      },
+      {
+        ...base,
+        id: 'local-sort-mid',
+        city: 'Сунжа',
+        address: 'ул. Средняя, 2',
+        who: 'Средний адрес',
+        createdAt: isoAgo(5),
+        neededUntil: shift(-1),
+      },
+      {
+        ...base,
+        id: 'local-sort-new',
+        city: 'Сунжа',
+        address: 'ул. Новая, 3',
+        who: 'Новый адрес',
+        category: 'medicine',
+        description: 'Лекарства на месяц по рецепту.',
+        createdAt: isoAgo(1),
+        neededUntil: shift(3),
+      },
+      {
+        ...base,
+        id: 'local-sort-hidden',
+        city: 'Сунжа',
+        address: 'ул. Скрытая, 4',
+        who: 'Скрытый адрес',
+        description: 'Лекарства для скрытого адреса.',
+        createdAt: isoAgo(0),
+        neededUntil: shift(-2),
+        hidden: true,
+      },
+      {
+        ...base,
+        id: 'local-sort-done',
+        city: 'Сунжа',
+        address: 'ул. Завершённая, 5',
+        who: 'Завершённый адрес',
+        category: 'clothing',
+        description: 'Одежда для детей.',
+        createdAt: isoAgo(0),
+        neededUntil: shift(1),
+        helpDone: true,
+      },
+      {
+        ...base,
+        id: 'local-sort-nazran',
+        city: 'Назрань',
+        address: 'ул. Назрановская, 6',
+        who: 'Назранский адрес',
+        description: 'Продукты для соседей.',
+        createdAt: isoAgo(2),
+        neededUntil: shift(2),
+      },
+    ];
+    await page.addInitScript((rows) => {
+      window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+    }, seeded);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const titles = page.locator('#cards > .card .card-title');
+    const sortSelect = page.locator('#sort-select');
+    await expect(sortSelect).toBeVisible();
+    await expect(page.locator('label[for="sort-select"]')).toHaveText('Сортировка');
+    await expect(sortSelect).toHaveValue('default');
+    expect(await sortSelect.locator('option').allTextContents()).toEqual([
+      'По умолчанию',
+      'Сначала новые',
+      'Сначала срочные',
+    ]);
+    await expect(titles).toHaveText(['Старый адрес', 'Средний адрес', 'Новый адрес']);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый адрес');
+    await expect(page.locator('#done-block')).toContainText('Завершённый адрес');
+
+    // «Сначала новые» и сохранение выбора на устройстве
+    await sortSelect.selectOption('new');
+    await expect(sortSelect).toHaveValue('new');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBe('new');
+    await expect(titles).toHaveText(['Новый адрес', 'Средний адрес', 'Старый адрес']);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый адрес');
+    await expect(page.locator('#done-block')).toContainText('Завершённый адрес');
+
+    // Порядок сохраняется вместе с фильтром и поиском
+    await page.locator('#category-filters').getByRole('button', { name: 'Продукты' }).click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    await expect(titles).toHaveText(['Средний адрес', 'Старый адрес']);
+    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
+    await page.locator('#address-search').fill('Продукты');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    await expect(titles).toHaveText(['Средний адрес', 'Старый адрес']);
+    await page.locator('#address-search-clear').click();
+    await expect(titles).toHaveText(['Новый адрес', 'Средний адрес', 'Старый адрес']);
+
+    // «Сначала срочные»: просроченный, ближайший срок, без срока
+    await sortSelect.selectOption('urgent');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBe('urgent');
+    await expect(titles).toHaveText(['Средний адрес', 'Новый адрес', 'Старый адрес']);
+
+    // Режим «Везде» использует выбранную сортировку
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Поиск везде');
+    await expect(titles).toHaveText([
+      'Средний адрес',
+      'Назранский адрес',
+      'Новый адрес',
+      'Старый адрес',
+    ]);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый адрес');
+    await sortSelect.selectOption('new');
+    await expect(titles).toHaveText([
+      'Новый адрес',
+      'Назранский адрес',
+      'Средний адрес',
+      'Старый адрес',
+    ]);
+    await sortSelect.selectOption('default');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBeNull();
+    await expect(titles).toHaveText([
+      'Назранский адрес',
+      'Новый адрес',
+      'Средний адрес',
+      'Старый адрес',
+    ]);
+
+    // Выбор переживает перезагрузку
+    await page.locator('#search-scope label.segmented-option', { hasText: 'В этом городе' }).click();
+    await sortSelect.selectOption('new');
+    await expect(titles).toHaveText(['Новый адрес', 'Средний адрес', 'Старый адрес']);
+    await page.reload();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#sort-select')).toHaveValue('new');
+    await expect(titles).toHaveText(['Новый адрес', 'Средний адрес', 'Старый адрес']);
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBe('new');
+
+    // Сортировка работает офлайн по сохранённым данным
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#sort-select').selectOption('urgent');
+    await expect(titles).toHaveText(['Средний адрес', 'Новый адрес', 'Старый адрес']);
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBe('urgent');
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('urgent');
+    await expect(titles).toHaveText(['Средний адрес', 'Новый адрес', 'Старый адрес']);
+    await page.locator('#sort-select').selectOption('default');
+    await expect(titles).toHaveText(['Старый адрес', 'Средний адрес', 'Новый адрес']);
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBeNull();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });

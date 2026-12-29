@@ -302,15 +302,28 @@
               <span>Печать</span>
             </button>
           </div>
-          <div class="segmented search-scope" id="search-scope" role="group" aria-label="Где искать">
-            <label class="segmented-option">
-              <input type="radio" name="searchScope" value="city" checked>
-              <span>В этом городе</span>
-            </label>
-            <label class="segmented-option">
-              <input type="radio" name="searchScope" value="all">
-              <span>Везде</span>
-            </label>
+          <div class="toolbar-options">
+            <div class="segmented search-scope" id="search-scope" role="group" aria-label="Где искать">
+              <label class="segmented-option">
+                <input type="radio" name="searchScope" value="city" checked>
+                <span>В этом городе</span>
+              </label>
+              <label class="segmented-option">
+                <input type="radio" name="searchScope" value="all">
+                <span>Везде</span>
+              </label>
+            </div>
+            <div class="sort-control">
+              <label class="sort-label" for="sort-select">Сортировка</label>
+              <div class="select-wrap sort-select-wrap">
+                <select class="sort-select" id="sort-select">
+                  <option value="default">По умолчанию</option>
+                  <option value="new">Сначала новые</option>
+                  <option value="urgent">Сначала срочные</option>
+                </select>
+                <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
+              </div>
+            </div>
           </div>
           <div class="filters" id="category-filters" role="group" aria-label="Тип помощи">
             <button class="chip" type="button" data-category="all" aria-pressed="true">Все</button>

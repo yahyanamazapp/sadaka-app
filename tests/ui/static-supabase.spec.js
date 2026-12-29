@@ -687,4 +687,104 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
 
     expect(errors).toEqual([]);
   });
+
+  test('сортировка «Сначала давно не подтверждённые» в версии с общей базой', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const isoAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Продукты для семьи на неделю.',
+      contact: '',
+      is_demo: false,
+      help_done: false,
+      hidden: false,
+    };
+    await mockSupabase(page, [
+      {
+        ...base,
+        id: '11111111-1111-4111-8111-111111111111',
+        address: 'ул. Свежая, 1',
+        who: 'Свежий адрес',
+        confirmed_at: isoAgo(2),
+        created_at: isoAgo(60),
+      },
+      {
+        ...base,
+        id: '22222222-2222-4222-8222-222222222222',
+        address: 'ул. Старая, 2',
+        who: 'Старый адрес',
+        confirmed_at: isoAgo(50),
+        created_at: isoAgo(60),
+      },
+      {
+        ...base,
+        id: '33333333-3333-4333-8333-333333333333',
+        address: 'ул. Забытая, 3',
+        who: 'Никогда не подтверждался',
+        confirmed_at: null,
+        created_at: isoAgo(80),
+      },
+      {
+        ...base,
+        id: '44444444-4444-4444-8444-444444444444',
+        address: 'ул. Скрытая, 4',
+        who: 'Скрытый адрес',
+        confirmed_at: isoAgo(90),
+        created_at: isoAgo(90),
+        hidden: true,
+      },
+      {
+        ...base,
+        id: '55555555-5555-4555-8555-555555555555',
+        address: 'ул. Завершённая, 5',
+        who: 'Завершённый адрес',
+        confirmed_at: null,
+        created_at: isoAgo(100),
+        help_done: true,
+      },
+    ]);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const titles = page.locator('#cards > .card .card-title');
+    const sortSelect = page.locator('#sort-select');
+    await expect(sortSelect).toBeVisible();
+    expect(await sortSelect.locator('option').allTextContents()).toEqual([
+      'По умолчанию',
+      'Сначала новые',
+      'Сначала срочные',
+      'Сначала давно не подтверждённые',
+    ]);
+    await expect(titles).toHaveText(['Свежий адрес', 'Старый адрес', 'Никогда не подтверждался']);
+
+    await sortSelect.selectOption('stale');
+    await expect(sortSelect).toHaveValue('stale');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.sort.v1'))).toBe('stale');
+    await expect(titles).toHaveText([
+      'Никогда не подтверждался',
+      'Старый адрес',
+      'Свежий адрес',
+    ]);
+    await expect(page.locator('#cards')).not.toContainText('Скрытый адрес');
+    await expect(page.locator('#done-block')).toContainText('Завершённый адрес');
+
+    await page.reload();
+    await expect(page.locator('#sort-select')).toHaveValue('stale');
+    await expect(titles).toHaveText([
+      'Никогда не подтверждался',
+      'Старый адрес',
+      'Свежий адрес',
+    ]);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });

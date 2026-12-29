@@ -24,12 +24,14 @@ const STORAGE_KEYS = Object.freeze({
   hiddenDemos: 'sadaka.hiddenDemos',
   favorites: 'sadaka.favorites.v1',
   notes: 'sadaka.notes.v1',
+  sort: 'sadaka.sort.v1',
   deviceId: 'sadaka.deviceId.v1',
   sharedCache: 'sadaka.sharedCache.v1',
   settlementsCache: 'sadaka.settlementsCache.v1',
 });
 
 const NOTE_MAX_LENGTH = 300;
+const SORT_MODES = Object.freeze(['default', 'new', 'urgent', 'stale']);
 
 const THEME_COLORS = Object.freeze({
   light: '#f7f6f3',
@@ -113,6 +115,7 @@ const state = {
   query: '',
   category: 'all',
   searchScope: 'city',
+  sort: 'default',
   hiddenDemos: new Set(),
   favorites: [],
   notes: {},
@@ -351,6 +354,24 @@ function saveCity(name) {
     else window.localStorage.removeItem(STORAGE_KEYS.city);
   } catch {
     // ignore
+  }
+}
+
+function readSortMode() {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEYS.sort);
+    return SORT_MODES.includes(stored) ? stored : 'default';
+  } catch {
+    return 'default';
+  }
+}
+
+function saveSortMode() {
+  try {
+    if (state.sort === 'default') window.localStorage.removeItem(STORAGE_KEYS.sort);
+    else window.localStorage.setItem(STORAGE_KEYS.sort, state.sort);
+  } catch {
+    // localStorage может быть недоступен — выбор сортировки просто не сохранится
   }
 }
 
@@ -730,17 +751,61 @@ function isNeededUntilUrgent(item) {
   return date.getTime() <= limit.getTime();
 }
 
+function compareNewestAddresses(a, b) {
+  return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+}
+
+function compareUrgentAddresses(a, b) {
+  const dateA = parseDateOnly(a.neededUntil);
+  const dateB = parseDateOnly(b.neededUntil);
+  if (!dateA && !dateB) return compareNewestAddresses(a, b);
+  if (!dateA) return 1;
+  if (!dateB) return -1;
+  const expiredA = isNeededUntilExpired(a);
+  const expiredB = isNeededUntilExpired(b);
+  if (expiredA !== expiredB) return expiredA ? -1 : 1;
+  return dateA.getTime() - dateB.getTime() || compareNewestAddresses(a, b);
+}
+
+function compareStaleAddresses(a, b) {
+  const referenceA = a.confirmedAt || a.createdAt || '';
+  const referenceB = b.confirmedAt || b.createdAt || '';
+  const timeA = referenceA ? new Date(referenceA).getTime() : NaN;
+  const timeB = referenceB ? new Date(referenceB).getTime() : NaN;
+  const validA = Number.isFinite(timeA);
+  const validB = Number.isFinite(timeB);
+  if (validA && validB) return timeA - timeB;
+  if (validA !== validB) return validA ? -1 : 1;
+  return 0;
+}
+
+function compareGlobalDefault(a, b) {
+  return (
+    a.city.localeCompare(b.city, 'ru') ||
+    String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  );
+}
+
 function sortForActiveFilter(items) {
   if (state.category !== 'urgent') return items;
-  return items.slice().sort((a, b) => {
-    const expiredA = isNeededUntilExpired(a);
-    const expiredB = isNeededUntilExpired(b);
-    if (expiredA !== expiredB) return expiredA ? -1 : 1;
-    return (
-      String(a.neededUntil).localeCompare(String(b.neededUntil)) ||
-      String(b.createdAt).localeCompare(String(a.createdAt))
-    );
-  });
+  return items.slice().sort(compareUrgentAddresses);
+}
+
+function activeSortMode() {
+  if (state.sort === 'stale' && !isSharedBackend()) return 'default';
+  return SORT_MODES.includes(state.sort) ? state.sort : 'default';
+}
+
+function sortAddressesForDisplay(items, { global = false } = {}) {
+  const mode = activeSortMode();
+  if (mode === 'default') {
+    if (state.category === 'urgent') return sortForActiveFilter(items);
+    return global ? items.slice().sort(compareGlobalDefault) : items;
+  }
+  if (mode === 'new') return items.slice().sort(compareNewestAddresses);
+  if (mode === 'urgent') return items.slice().sort(compareUrgentAddresses);
+  if (mode === 'stale') return items.slice().sort(compareStaleAddresses);
+  return items;
 }
 
 function formatVerifiedText(item) {
@@ -881,6 +946,22 @@ function syncSearchScope() {
   });
 }
 
+function syncSortControl() {
+  const shared = isSharedBackend();
+  let staleOption = els.sortSelect.querySelector('option[value="stale"]');
+  if (shared && !staleOption) {
+    staleOption = document.createElement('option');
+    staleOption.value = 'stale';
+    staleOption.textContent = 'Сначала давно не подтверждённые';
+    els.sortSelect.appendChild(staleOption);
+  } else if (!shared && staleOption) {
+    staleOption.remove();
+  }
+  const normalized = SORT_MODES.includes(state.sort) ? state.sort : 'default';
+  const value = normalized === 'stale' && !shared ? 'default' : normalized;
+  if (els.sortSelect.value !== value) els.sortSelect.value = value;
+}
+
 function matchesActiveFilter(item, q) {
   if (state.category === 'needed') return !item.helpDone && matchesAddressSearch(item, q);
   if (state.category === 'urgent') return isNeededUntilUrgent(item) && matchesAddressSearch(item, q);
@@ -903,16 +984,10 @@ function renderGlobalResults() {
   const neededOnly = state.category === 'needed';
   const urgentOnly = state.category === 'urgent';
   const available = visibleAllAddresses();
-  let matched = available.filter((item) => addressMatches(item, q));
-  if (urgentOnly) {
-    matched = sortForActiveFilter(matched);
-  } else {
-    matched.sort(
-      (a, b) =>
-        a.city.localeCompare(b.city, 'ru') ||
-        String(b.createdAt).localeCompare(String(a.createdAt)),
-    );
-  }
+  const matched = sortAddressesForDisplay(
+    available.filter((item) => addressMatches(item, q)),
+    { global: true },
+  );
   const active = matched.filter((item) => !item.helpDone);
   const done = neededOnly || urgentOnly ? [] : matched.filter((item) => item.helpDone);
 
@@ -1275,6 +1350,7 @@ function render() {
   els.citiesTotal.textContent = state.addresses ? String(groups.length) : '';
   els.citiesTotal.setAttribute('aria-label', 'Населённых пунктов');
   renderFavoritesCount();
+  syncSortControl();
   renderSummary();
   els.feedbackOpen.hidden = !isSharedBackend();
 
@@ -1581,7 +1657,7 @@ function renderResults(group) {
   const neededOnly = state.category === 'needed';
   const urgentOnly = state.category === 'urgent';
   const filtered = all.filter((item) => matchesActiveFilter(item, q));
-  const visible = sortForActiveFilter(
+  const visible = sortAddressesForDisplay(
     filtered.filter((item) => !(item.isDemo && state.hiddenDemos.has(item.id))),
   );
   const active = visible.filter((item) => !item.helpDone);
@@ -2576,15 +2652,10 @@ function collectShareListItems() {
     return [...active, ...done];
   };
   if (state.searchScope === 'all') {
-    let matched = visibleAllAddresses().filter((item) => addressMatches(item, q));
-    matched =
-      state.category === 'urgent'
-        ? sortForActiveFilter(matched)
-        : matched.sort(
-            (a, b) =>
-              a.city.localeCompare(b.city, 'ru') ||
-              String(b.createdAt).localeCompare(String(a.createdAt)),
-          );
+    const matched = sortAddressesForDisplay(
+      visibleAllAddresses().filter((item) => addressMatches(item, q)),
+      { global: true },
+    );
     return splitShown(matched);
   }
   const group = currentGroup();
@@ -2595,7 +2666,7 @@ function collectShareListItems() {
       !(item.isDemo && state.hiddenDemos.has(item.id)) &&
       addressMatches(item, q),
   );
-  return splitShown(state.category === 'urgent' ? sortForActiveFilter(visible) : visible);
+  return splitShown(sortAddressesForDisplay(visible));
 }
 
 function buildShareListText(items) {
@@ -3118,7 +3189,7 @@ function buildPrintView() {
   if (!group) return;
 
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
-  const items = sortForActiveFilter(
+  const items = sortAddressesForDisplay(
     group.items.filter((item) => {
       if (item.isDemo && state.hiddenDemos.has(item.id)) return false;
       return matchesActiveFilter(item, q);
@@ -3852,6 +3923,18 @@ function bindEvents() {
     state.searchScope = scope;
     render();
   });
+  els.sortSelect.addEventListener('change', () => {
+    const value = els.sortSelect.value;
+    if (!SORT_MODES.includes(value)) return;
+    if (value === 'stale' && !isSharedBackend()) {
+      els.sortSelect.value = activeSortMode();
+      return;
+    }
+    if (state.sort === value) return;
+    state.sort = value;
+    saveSortMode();
+    render();
+  });
   window.addEventListener('popstate', handlePopState);
   els.duplicateOpen.addEventListener('click', () => {
     const target = state.duplicateTarget;
@@ -4044,6 +4127,7 @@ function cacheElements() {
     'address-search',
     'address-search-clear',
     'search-scope',
+    'sort-select',
     'category-filters',
     'results-info',
     'share-list',
@@ -4141,6 +4225,7 @@ function init() {
   state.hiddenDemos = readHiddenDemos();
   state.favorites = readFavorites();
   state.notes = readNotes();
+  state.sort = readSortMode();
   state.myCity = readMyCity();
   state.offline = !navigator.onLine;
   initTheme();
