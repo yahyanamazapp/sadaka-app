@@ -2639,9 +2639,28 @@ dialog.sheet::backdrop {
 }
 
 .duplicate-notice {
+  display: flex;
   align-items: flex-start;
-  border-color: var(--line-strong);
+  gap: 10px;
+  margin-bottom: 22px;
+  padding: 14px 15px;
   background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.duplicate-notice strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.duplicate-notice p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-soft);
 }
 
 .duplicate-body {

@@ -502,10 +502,7 @@ function applyUrlOnLoad() {
   const params = new URLSearchParams(window.location.search);
   const cityParam = (params.get('city') || '').trim();
   const addressParam = (params.get('address') || '').trim();
-  if (!cityParam && !addressParam) {
-    if (!state.initialCity && state.city) state.initialCity = state.city;
-    return;
-  }
+  if (!cityParam && !addressParam) return;
 
   let targetCity = '';
   let targetAddress = null;
@@ -529,6 +526,12 @@ function applyUrlOnLoad() {
     syncSearchScope();
     state.pendingHighlight = targetAddress.id;
   }
+}
+
+function rememberInitialCity() {
+  if (state.initialCity || !state.city) return;
+  if (new URLSearchParams(window.location.search).has('city')) return;
+  state.initialCity = state.city;
 }
 
 function schedulePendingHighlight() {
@@ -669,10 +672,11 @@ function normalizeAddressForCompare(value) {
   return String(value || '')
     .toLocaleLowerCase('ru-RU')
     .replace(/ё/g, 'е')
-    .replace(/\bулица\b/g, 'ул')
     .replace(/[.,;:]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (word === 'улица' || word === 'ул' ? 'ул' : word))
+    .join(' ');
 }
 
 function findDuplicateAddress(data) {
@@ -884,6 +888,7 @@ async function loadAddresses() {
     state.loading = false;
     applyUrlOnLoad();
     render();
+    rememberInitialCity();
     schedulePendingHighlight();
     return;
   }
@@ -913,6 +918,7 @@ async function loadAddresses() {
     state.loading = false;
     applyUrlOnLoad();
     render();
+    rememberInitialCity();
     schedulePendingHighlight();
   }
 }
