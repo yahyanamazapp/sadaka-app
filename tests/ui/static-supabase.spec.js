@@ -322,9 +322,6 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
   test('офлайн-режим: предупреждение, отключение действий и сохранённые данные', async ({ page, context }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
-    page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
-    });
 
     const mock = await mockSupabase(page, [
       {

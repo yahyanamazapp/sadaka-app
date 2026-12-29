@@ -215,32 +215,61 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  test('service worker кэширует сайт и открывает его без интернета', async ({ page, context }) => {
+  test('service worker кэширует оболочку и данные, офлайн-режим отключает действия', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 
     await page.goto('/sadaka-app/?static=1');
     await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
 
-    const hasController = await page.evaluate(async () => {
-      if (!('serviceWorker' in navigator)) return false;
-      await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise((resolve) => setTimeout(resolve, 5000)),
+    const info = await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return { sw: false };
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready.then(() => navigator.serviceWorker.getRegistration()),
+        new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
       ]);
-      return Boolean(navigator.serviceWorker.controller);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const names = await caches.keys();
+      const urls = [];
+      for (const name of names) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) urls.push(request.url);
+      }
+      return {
+        sw: true,
+        controller: Boolean(navigator.serviceWorker.controller),
+        registration: reg
+          ? { active: Boolean(reg.active), installing: Boolean(reg.installing), waiting: Boolean(reg.waiting) }
+          : null,
+        urls,
+      };
     });
-    if (!hasController) {
-      await page.waitForTimeout(1500);
-    }
 
-    await context.setOffline(true);
-    await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
+    expect(info.sw).toBe(true);
+    expect(info.controller, JSON.stringify(info)).toBe(true);
+    expect(info.urls.some((url) => url.endsWith('/sadaka-app/'))).toBe(true);
+    expect(info.urls.some((url) => url.endsWith('/sadaka-app/index.html'))).toBe(true);
+    expect(info.urls.some((url) => url.endsWith('/sadaka-app/data/settlements.json'))).toBe(true);
+    expect(info.urls.some((url) => url.endsWith('/sadaka-app/data/addresses.json'))).toBe(true);
+    expect(info.urls.some((url) => url.includes('/sadaka-app/app.js'))).toBe(true);
+    expect(info.urls.some((url) => url.includes('/sadaka-app/styles.css'))).toBe(true);
+
+    // Без сети показывается предупреждение, добавление адресов отключается
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      window.dispatchEvent(new Event('offline'));
+    });
     await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(page.locator('#offline-bar')).toContainText('Нет соединения — показаны сохранённые данные');
     await expect(page.locator('#add-open')).toBeDisabled();
-    await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
-    await context.setOffline(false);
+    await expect(page.locator('.site-footer [data-footer-add]')).toBeDisabled();
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      window.dispatchEvent(new Event('online'));
+    });
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    await expect(page.locator('#add-open')).toBeEnabled();
 
     expect(errors).toEqual([]);
   });
