@@ -1,7 +1,7 @@
 (function () {
-  var SITE_URL = 'https://yahyanamazapp.github.io/sadaka-app/';
-  var SITE_LABEL = 'yahyanamazapp.github.io/sadaka-app';
-  var SHARE_TEXT = '«Садака» — помощь рядом. Сайт с адресами людей, которым нужна помощь в Ингушетии. Выберите город или село, посмотрите, кому нужна помощь, и постройте маршрут. ' + SITE_URL;
+  var INSTAGRAM_URL = 'https://www.instagram.com/sadaka.app/';
+  var INSTAGRAM_HANDLE = '@sadaka.app';
+  var SHARE_TEXT = '«Садака» — помощь рядом. Сайт с адресами людей, которым нужна помощь в Ингушетии. Выберите город или село, посмотрите, кому нужна помощь, и постройте маршрут. Instagram: ' + INSTAGRAM_HANDLE;
 
   var SERIF = '"New York", "Iowan Old Style", Georgia, "Times New Roman", serif';
   var SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -30,8 +30,8 @@
     ],
     whyLabel: 'ЗАЧЕМ ОН НУЖЕН',
     whyText: 'Чтобы помощь находила тех, кому она нужна. Добавьте адрес — его увидят те, кто готов помочь.',
-    qrLabel: 'ОТКРОЙТЕ САЙТ',
-    note: 'Бесплатно · без рекламы'
+    qrLabel: 'INSTAGRAM',
+    note: 'Новости и новые адреса'
   };
 
   var canvas = document.getElementById('cardCanvas');
@@ -193,7 +193,7 @@
     ctx.stroke();
     ctx.restore();
 
-    var qr = getQr(SITE_URL);
+    var qr = getQr(INSTAGRAM_URL);
     if (!qr) return;
     var count = qr.getModuleCount();
     var pad = Math.round(size * 0.095);
@@ -267,29 +267,61 @@
     line(M, top + CONTENT.steps.length * rowH, M + width, top + CONTENT.steps.length * rowH, p.line, 1.25);
   }
 
-  function drawQrBlock(M, width, top, p, size) {
+  function drawInstagramIcon(x, y, size, color) {
+    var r = size * 0.27;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(2.5, size * 0.075);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(size - r, 0);
+    ctx.quadraticCurveTo(size, 0, size, r);
+    ctx.lineTo(size, size - r);
+    ctx.quadraticCurveTo(size, size, size - r, size);
+    ctx.lineTo(r, size);
+    ctx.quadraticCurveTo(0, size, 0, size - r);
+    ctx.lineTo(0, r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size * 0.225, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(size * 0.735, size * 0.265, size * 0.062, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSocialBlock(M, width, top, p, size) {
     line(M, top, M + width, top, p.line, 1.5);
     var qrY = top + 30;
     drawQr(M, qrY, size);
     var textX = M + size + 40;
     var maxW = M + width - textX;
     var centerY = qrY + size / 2;
-    var labelY = centerY - 54;
-    drawTracked(CONTENT.qrLabel, textX, labelY, 3.2, font(17, 700, SANS), p.muted, 'left');
-    var urlSize = fitFont(SITE_LABEL, maxW, 30, 22, 600, SANS);
+    drawTracked(CONTENT.qrLabel, textX, centerY - 68, 3.2, font(17, 700, SANS), p.muted, 'left');
+    var iconSize = Math.round(size * 0.18);
+    var handleX = textX + iconSize + 16;
+    var handleSize = fitFont(INSTAGRAM_HANDLE, maxW - iconSize - 16, Math.round(size * 0.2), 26, 700, SANS);
+    drawInstagramIcon(textX, centerY - iconSize / 2 - 4, iconSize, p.ink);
     ctx.save();
-    ctx.font = font(urlSize, 600, SANS);
+    ctx.font = font(handleSize, 700, SANS);
     ctx.fillStyle = p.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(SITE_LABEL, textX, centerY + 2);
+    ctx.fillText(INSTAGRAM_HANDLE, handleX, centerY - 4 + handleSize * 0.34);
     ctx.restore();
     ctx.save();
     ctx.font = font(22, 500, SANS);
     ctx.fillStyle = p.muted;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(CONTENT.note, textX, centerY + 42);
+    ctx.fillText(CONTENT.note, textX, centerY + 62);
     ctx.restore();
   }
 
@@ -329,7 +361,7 @@
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 54, C, 45, font(32, 500, SANS), p.soft);
 
     var qrTop = whyText.nextBaseline + 32;
-    drawQrBlock(M, C, qrTop, p, 220);
+    drawSocialBlock(M, C, qrTop, p, 220);
   }
 
   function drawStory(p) {
@@ -369,7 +401,7 @@
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 62, C, 52, font(36, 500, SANS), p.soft);
 
     var qrTop = whyText.nextBaseline + 36;
-    drawQrBlock(M, C, qrTop, p, 256);
+    drawSocialBlock(M, C, qrTop, p, 256);
   }
 
   function drawCard() {
