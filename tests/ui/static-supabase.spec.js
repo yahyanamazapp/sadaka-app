@@ -353,6 +353,7 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
         is_demo: false,
         help_done: false,
         hidden: false,
+        verified_at: '2026-12-20T10:00:00+00:00',
         created_at: '2026-12-01T10:00:00+00:00',
       },
     ]);
@@ -360,6 +361,13 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     await page.goto('/sadaka-app/?static=1');
     await expect(page.locator('#stat-total')).toHaveText('1');
     await expect(page.locator('#offline-bar')).toBeHidden();
+    const verifiedLabel = `Проверен администратором · ${new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date('2026-12-20T10:00:00+00:00'))}`;
+    await expect(page.locator('#cards .card [data-slot="verified-row"]')).toBeVisible();
+    await expect(page.locator('#cards .card [data-slot="verified"]')).toHaveText(verifiedLabel);
     expect(
       await page.evaluate(() => Boolean(localStorage.getItem('sadaka.sharedCache.v1'))),
     ).toBe(true);
@@ -376,6 +384,7 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     const card = page.locator('#cards .card').first();
     await expect(card.getByRole('button', { name: 'Помощь оказана' })).toBeDisabled();
     await expect(card.getByRole('button', { name: 'Пожаловаться' })).toBeDisabled();
+    await expect(page.locator('#cards .card [data-slot="verified-row"]')).toBeHidden();
 
     // «Повторить» без сети показывает сохранённые на устройстве данные
     mock.options.fail = true;
@@ -399,6 +408,7 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     await expect(
       page.locator('#cards .card').getByRole('button', { name: 'Помощь оказана' }),
     ).toBeEnabled();
+    await expect(page.locator('#cards .card [data-slot="verified-row"]')).toBeVisible();
 
     expect(errors).toEqual([]);
   });

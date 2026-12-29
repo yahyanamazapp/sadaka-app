@@ -58,6 +58,9 @@ const state = {
   query: '',
   pendingDelete: null,
   editingItem: null,
+  materials: { format: 'poster', city: '' },
+  settlements: null,
+  settlementsLoading: false,
 };
 
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
@@ -180,6 +183,7 @@ function mapRow(row) {
     hidden: Boolean(row.hidden),
     neededUntil: typeof row.needed_until === 'string' ? row.needed_until : '',
     confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
+    verifiedAt: typeof row.verified_at === 'string' ? row.verified_at : '',
     createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
 }
@@ -316,6 +320,7 @@ function resetTab() {
   state.statsError = false;
   state.backupData = null;
   state.onlyStale = false;
+  state.materials = { format: 'poster', city: '' };
   const radio = els.tabs.querySelector('input[name="adminTab"][value="addresses"]');
   if (radio) radio.checked = true;
   els.toolbar.hidden = false;
@@ -350,6 +355,7 @@ function loadCurrent() {
   else if (state.tab === 'deleted') loadArchive();
   else if (state.tab === 'feedback') loadFeedback();
   else if (state.tab === 'stats') loadStats();
+  else if (state.tab === 'materials') renderPanel();
   else loadAddresses();
 }
 
@@ -442,7 +448,7 @@ async function loadArchive() {
 }
 
 function setTab(tab) {
-  if (!['addresses', 'reports', 'deleted', 'feedback', 'stats'].includes(tab)) return;
+  if (!['addresses', 'reports', 'deleted', 'feedback', 'stats', 'materials'].includes(tab)) return;
   state.tab = tab;
   const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
   if (radio) radio.checked = true;
@@ -456,7 +462,9 @@ function setTab(tab) {
       ? 'admin-list'
       : tab === 'stats'
         ? 'admin-list admin-stats'
-        : 'admin-list admin-list--reports';
+        : tab === 'materials'
+          ? 'admin-list admin-materials'
+          : 'admin-list admin-list--reports';
   els.title.textContent =
     tab === 'reports'
       ? 'Жалобы'
@@ -466,8 +474,15 @@ function setTab(tab) {
           ? 'Сообщения'
           : tab === 'stats'
             ? 'Сводка'
-            : 'Адреса';
+            : tab === 'materials'
+              ? 'Материалы'
+              : 'Адреса';
   els.resultsInfo.hidden = true;
+  if (tab === 'materials') {
+    renderPanel();
+    ensureSettlements();
+    return;
+  }
   if (tab === 'reports' && !state.reportsLoaded) {
     loadReports();
     return;
@@ -516,6 +531,7 @@ function renderPanel() {
   else if (state.tab === 'deleted') renderDeleted();
   else if (state.tab === 'feedback') renderFeedback();
   else if (state.tab === 'stats') renderStats();
+  else if (state.tab === 'materials') renderMaterials();
   else renderAddresses();
 }
 
@@ -1026,6 +1042,388 @@ function buildStatsView(stats) {
   return container;
 }
 
+/* ---------- Материалы для печати ---------- */
+
+const MATERIAL_SERIF = "Georgia, 'Times New Roman', serif";
+const MATERIAL_SANS = "-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif";
+const MATERIAL_MARK_OUTER =
+  'M32 55.6C28.8 51.6 14.6 39.4 14.6 26.4A17.4 17.4 0 0 1 49.4 26.4C49.4 39.4 35.2 51.6 32 55.6Z';
+const MATERIAL_MARK_HEART =
+  'M32 35.2C30.4 33.7 22.34 28.4 22.34 23.1C22.34 20.5 24.4 18.4 27.2 18.4C29.7 18.4 31.3 19.9 32 21.75C32.7 19.9 34.3 18.4 36.8 18.4C39.6 18.4 41.66 20.5 41.66 23.1C41.66 28.4 33.6 33.7 32 35.2Z';
+const MATERIAL_STEPS = [
+  ['Выберите город или село', 'Все города и сёла Ингушетии в одном списке'],
+  ['Найдите адрес рядом', 'Кто нуждается, что нужно и как связаться'],
+  ['Помогите напрямую', 'Маршрут, звонок или «Поделиться»'],
+];
+
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function materialBaseUrl() {
+  return new URL('./', window.location.href).href;
+}
+
+function materialSiteUrl(city) {
+  const base = materialBaseUrl();
+  return city ? `${base}?city=${encodeURIComponent(city)}` : base;
+}
+
+function materialSiteParts() {
+  const url = new URL(materialBaseUrl());
+  return {
+    host: url.host,
+    path: url.pathname.replace(/^\/+|\/+$/g, ''),
+  };
+}
+
+function wrapMaterialText(text, maxChars) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (test.length > maxChars && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function materialMarkMarkup(x, y, size) {
+  const scale = size / 64;
+  return `<g transform="translate(${x} ${y}) scale(${scale})"><path d="${MATERIAL_MARK_OUTER}" fill="none" stroke="#0f0f0e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="${MATERIAL_MARK_HEART}" fill="#0f0f0e"/></g>`;
+}
+
+function materialQrMarkup(url, x, y, size) {
+  if (typeof qrcode !== 'function') return '';
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  const count = qr.getModuleCount();
+  let path = '';
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (qr.isDark(row, col)) path += `M${col} ${row}h1v1h-1z`;
+    }
+  }
+  const view = count + 10;
+  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="-5 -5 ${view} ${view}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="QR-код сайта"><rect x="-5" y="-5" width="${view}" height="${view}" fill="#f7f6f3"/><path d="${path}" fill="#0f0f0e" shape-rendering="crispEdges"/></svg>`;
+}
+
+function buildPosterSvg(city) {
+  const W = 794;
+  const H = 1123;
+  const M = 64;
+  const cityName = String(city || '').trim();
+  const site = materialSiteParts();
+  const leadText = cityName
+    ? `Адреса людей, которым нужна помощь — ${cityName}.`
+    : 'Адреса людей, которым нужна помощь, по городам и сёлам Ингушетии.';
+  const leadLines = wrapMaterialText(leadText, 44).slice(0, 3);
+  const leadMarkup = leadLines
+    .map(
+      (line, index) =>
+        `<text x="${M}" y="${404 + index * 40}" font-family="${MATERIAL_SANS}" font-size="27" fill="#3a3935">${escapeXml(line)}</text>`,
+    )
+    .join('');
+  let stepsMarkup = '';
+  for (let index = 0; index < MATERIAL_STEPS.length; index += 1) {
+    const y = 541 + index * 86;
+    stepsMarkup +=
+      `<text x="${M}" y="${y + 34}" font-family="${MATERIAL_SERIF}" font-size="26" fill="#73716a">0${index + 1}</text>` +
+      `<text x="${M + 74}" y="${y + 34}" font-family="${MATERIAL_SANS}" font-size="24" font-weight="600" fill="#0f0f0e">${escapeXml(MATERIAL_STEPS[index][0])}</text>` +
+      `<text x="${M + 74}" y="${y + 68}" font-family="${MATERIAL_SANS}" font-size="18" fill="#73716a">${escapeXml(MATERIAL_STEPS[index][1])}</text>`;
+  }
+  const xText = M + 180 + 36;
+  const pathMarkup = site.path
+    ? `<text x="${xText}" y="968" font-family="${MATERIAL_SERIF}" font-size="42" fill="#0f0f0e">${escapeXml(site.path)}</text>`
+    : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Плакат «Садака — помощь рядом»">
+    <rect width="${W}" height="${H}" fill="#f7f6f3"/>
+    ${materialMarkMarkup(M, 58, 54)}
+    <text x="${M + 74}" y="106" font-family="${MATERIAL_SERIF}" font-size="38" font-weight="700" fill="#0f0f0e">Садака</text>
+    <text x="${W - M}" y="102" text-anchor="end" font-family="${MATERIAL_SANS}" font-size="15" font-weight="600" letter-spacing="2.4" fill="#73716a">РЕСПУБЛИКА ИНГУШЕТИЯ</text>
+    <line x1="${M}" y1="140" x2="${W - M}" y2="140" stroke="#dedad2" stroke-width="1.5"/>
+    <text x="${M}" y="212" font-family="${MATERIAL_SANS}" font-size="17" font-weight="700" letter-spacing="2.8" fill="#73716a">АДРЕСА ТЕХ, КОМУ НУЖНА ПОМОЩЬ</text>
+    <text x="${M - 4}" y="338" font-family="${MATERIAL_SERIF}" font-size="92" fill="#0f0f0e">Помощь рядом</text>
+    ${leadMarkup}
+    <line x1="${M}" y1="521" x2="${W - M}" y2="521" stroke="#dedad2" stroke-width="1.5"/>
+    ${stepsMarkup}
+    <line x1="${M}" y1="799" x2="${W - M}" y2="799" stroke="#dedad2" stroke-width="1.5"/>
+    ${materialQrMarkup(materialSiteUrl(cityName), M, 825, 180)}
+    <text x="${xText}" y="878" font-family="${MATERIAL_SANS}" font-size="15" font-weight="700" letter-spacing="2.4" fill="#73716a">ОТКРОЙТЕ САЙТ</text>
+    <text x="${xText}" y="924" font-family="${MATERIAL_SANS}" font-size="20" fill="#73716a">${escapeXml(site.host)}</text>
+    ${pathMarkup}
+    <text x="${xText}" y="1006" font-family="${MATERIAL_SANS}" font-size="17" fill="#3a3935">Бесплатно · без рекламы</text>
+    <text x="${xText}" y="1034" font-family="${MATERIAL_SANS}" font-size="17" font-weight="600" fill="#0f0f0e">Сайт не собирает деньги</text>
+    <text x="${W / 2}" y="1069" text-anchor="middle" font-family="${MATERIAL_SANS}" font-size="14.5" fill="#73716a">Помощь оказывается напрямую · Адреса публикуются с согласия</text>
+  </svg>`;
+}
+
+function buildFlyerSvg(city) {
+  const W = 559;
+  const H = 794;
+  const M = 44;
+  const cityName = String(city || '').trim();
+  const site = materialSiteParts();
+  const leadText = cityName
+    ? `Адреса людей, которым нужна помощь — ${cityName}.`
+    : 'Адреса людей, которым нужна помощь, по городам и сёлам Ингушетии.';
+  const leadLines = wrapMaterialText(leadText, 42).slice(0, 3);
+  const leadMarkup = leadLines
+    .map(
+      (line, index) =>
+        `<text x="${M}" y="${288 + index * 29}" font-family="${MATERIAL_SANS}" font-size="20" fill="#3a3935">${escapeXml(line)}</text>`,
+    )
+    .join('');
+  const xText = M + 170 + 26;
+  const pathMarkup = site.path
+    ? `<text x="${xText}" y="550" font-family="${MATERIAL_SERIF}" font-size="30" fill="#0f0f0e">${escapeXml(site.path)}</text>`
+    : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Листовка «Садака — помощь рядом»">
+    <rect width="${W}" height="${H}" fill="#f7f6f3"/>
+    ${materialMarkMarkup(M, 40, 42)}
+    <text x="${M + 58}" y="76" font-family="${MATERIAL_SERIF}" font-size="28" font-weight="700" fill="#0f0f0e">Садака</text>
+    <text x="${W - M}" y="72" text-anchor="end" font-family="${MATERIAL_SANS}" font-size="11.5" font-weight="600" letter-spacing="2" fill="#73716a">ИНГУШЕТИЯ</text>
+    <line x1="${M}" y1="102" x2="${W - M}" y2="102" stroke="#dedad2" stroke-width="1.5"/>
+    <text x="${M}" y="156" font-family="${MATERIAL_SANS}" font-size="12.5" font-weight="700" letter-spacing="2.2" fill="#73716a">АДРЕСА ТЕХ, КОМУ НУЖНА ПОМОЩЬ</text>
+    <text x="${M - 3}" y="234" font-family="${MATERIAL_SERIF}" font-size="58" fill="#0f0f0e">Помощь рядом</text>
+    ${leadMarkup}
+    <line x1="${M}" y1="384" x2="${W - M}" y2="384" stroke="#dedad2" stroke-width="1.5"/>
+    ${materialQrMarkup(materialSiteUrl(cityName), M, 430, 170)}
+    <text x="${xText}" y="478" font-family="${MATERIAL_SANS}" font-size="13" font-weight="700" letter-spacing="2" fill="#73716a">ОТКРОЙТЕ САЙТ</text>
+    <text x="${xText}" y="514" font-family="${MATERIAL_SANS}" font-size="15" fill="#73716a">${escapeXml(site.host)}</text>
+    ${pathMarkup}
+    <text x="${xText}" y="584" font-family="${MATERIAL_SANS}" font-size="15" font-weight="600" fill="#0f0f0e">Сайт не собирает деньги</text>
+    <text x="${W / 2}" y="650" text-anchor="middle" font-family="${MATERIAL_SANS}" font-size="15" fill="#3a3935">Бесплатно · без регистрации · без рекламы</text>
+    <text x="${W / 2}" y="746" text-anchor="middle" font-family="${MATERIAL_SANS}" font-size="12" fill="#73716a">Помощь оказывается напрямую · Адреса публикуются с согласия</text>
+  </svg>`;
+}
+
+function buildMaterialSvg(format, city) {
+  return format === 'flyer' ? buildFlyerSvg(city) : buildPosterSvg(city);
+}
+
+function materialCityGroups() {
+  const official = Array.isArray(state.settlements) && state.settlements.length > 0;
+  const source = official
+    ? state.settlements
+    : (state.addresses || []).map((item) => ({ name: item.city, type: 'other' }));
+  const map = new Map();
+  for (const item of source) {
+    if (!item || typeof item.name !== 'string') continue;
+    const name = item.name.trim();
+    if (!name) continue;
+    const key = name.toLocaleLowerCase('ru-RU');
+    if (map.has(key)) continue;
+    const type = ['city', 'village', 'stanitsa'].includes(item.type) ? item.type : 'other';
+    map.set(key, { name, type });
+  }
+  const list = [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  if (!official) return [{ label: 'Города и сёла', items: list }];
+  return [
+    { label: 'Города', items: list.filter((item) => item.type === 'city' || item.type === 'other') },
+    { label: 'Сёла и станицы', items: list.filter((item) => item.type === 'village' || item.type === 'stanitsa') },
+  ].filter((group) => group.items.length > 0);
+}
+
+async function ensureSettlements() {
+  if (state.settlements || state.settlementsLoading) return;
+  state.settlementsLoading = true;
+  try {
+    const response = await fetch('data/settlements.json', { cache: 'no-store' });
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data)) {
+        state.settlements = data.filter(
+          (item) => item && typeof item.name === 'string' && item.name.trim(),
+        );
+      }
+    }
+  } catch (error) {
+    console.warn('Не удалось загрузить справочник для материалов:', error);
+  }
+  state.settlementsLoading = false;
+  if (state.tab === 'materials') renderPanel();
+}
+
+function updateMaterialsPreview() {
+  const preview = byId('materials-preview');
+  if (!preview) return;
+  const format = state.materials.format;
+  const city = state.materials.city;
+  preview.replaceChildren();
+  const markup = buildMaterialSvg(format, city);
+  const holder = document.createElement('div');
+  holder.innerHTML = markup;
+  const svg = holder.firstElementChild;
+  if (svg) preview.appendChild(svg);
+  els.summary.textContent = `${format === 'flyer' ? 'Листовка A5' : 'Плакат A4'} · ${
+    city || 'Все города'
+  }`;
+}
+
+function renderMaterials() {
+  els.list.hidden = false;
+  els.empty.hidden = true;
+  els.resultsInfo.hidden = true;
+  els.list.replaceChildren();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'admin-materials';
+
+  const controls = document.createElement('div');
+  controls.className = 'materials-controls';
+
+  const formatField = document.createElement('div');
+  formatField.className = 'materials-field';
+  const formatLabel = document.createElement('span');
+  formatLabel.className = 'materials-label';
+  formatLabel.textContent = 'Формат';
+  const segmented = document.createElement('div');
+  segmented.className = 'segmented';
+  segmented.setAttribute('role', 'group');
+  segmented.setAttribute('aria-label', 'Формат объявления');
+  for (const [value, text] of [
+    ['poster', 'Плакат A4'],
+    ['flyer', 'Листовка'],
+  ]) {
+    const option = document.createElement('label');
+    option.className = 'segmented-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'materialFormat';
+    input.value = value;
+    input.checked = state.materials.format === value;
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      state.materials.format = value;
+      updateMaterialsPreview();
+    });
+    const span = document.createElement('span');
+    span.textContent = text;
+    option.append(input, span);
+    segmented.appendChild(option);
+  }
+  formatField.append(formatLabel, segmented);
+
+  const cityField = document.createElement('div');
+  cityField.className = 'materials-field';
+  const cityLabel = document.createElement('label');
+  cityLabel.className = 'materials-label';
+  cityLabel.htmlFor = 'material-city';
+  cityLabel.textContent = 'Город или село';
+  const selectWrap = document.createElement('div');
+  selectWrap.className = 'select-wrap';
+  const select = document.createElement('select');
+  select.className = 'input select';
+  select.id = 'material-city';
+  const allOption = document.createElement('option');
+  allOption.value = '';
+  allOption.textContent = 'Все города';
+  select.appendChild(allOption);
+  for (const group of materialCityGroups()) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.label;
+    for (const item of group.items) {
+      const option = document.createElement('option');
+      option.value = item.name;
+      option.textContent = item.name;
+      optgroup.appendChild(option);
+    }
+    select.appendChild(optgroup);
+  }
+  if (state.materials.city && ![...select.options].some((option) => option.value === state.materials.city)) {
+    const option = document.createElement('option');
+    option.value = state.materials.city;
+    option.textContent = state.materials.city;
+    select.appendChild(option);
+  }
+  select.value = state.materials.city;
+  select.addEventListener('change', () => {
+    state.materials.city = select.value;
+    updateMaterialsPreview();
+  });
+  const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chevron.setAttribute('class', 'icon icon--sm');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.setAttribute('focusable', 'false');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-chevron-down');
+  chevron.appendChild(use);
+  selectWrap.append(select, chevron);
+  const hint = document.createElement('p');
+  hint.className = 'materials-hint';
+  hint.textContent =
+    'QR-код ведёт на сайт; для выбранного города — сразу на его список адресов.';
+  cityField.append(cityLabel, selectWrap, hint);
+
+  const printButton = document.createElement('button');
+  printButton.type = 'button';
+  printButton.className = 'button button--outline button--full';
+  printButton.id = 'material-print';
+  printButton.textContent = 'Печать';
+  printButton.addEventListener('click', () => handleMaterialsPrint());
+
+  if (typeof qrcode !== 'function') {
+    const missing = document.createElement('p');
+    missing.className = 'materials-hint';
+    missing.textContent = 'Не удалось загрузить генератор QR-кода.';
+    controls.append(formatField, cityField, missing, printButton);
+  } else {
+    controls.append(formatField, cityField, printButton);
+  }
+
+  const previewCard = document.createElement('section');
+  previewCard.className = 'materials-preview-card';
+  const previewTitle = document.createElement('h2');
+  previewTitle.className = 'materials-preview-title';
+  previewTitle.textContent = 'Предпросмотр';
+  const preview = document.createElement('div');
+  preview.className = 'materials-preview';
+  preview.id = 'materials-preview';
+  previewCard.append(previewTitle, preview);
+
+  wrap.append(controls, previewCard);
+  els.list.appendChild(wrap);
+  updateMaterialsPreview();
+  if (!state.settlements && !state.settlementsLoading) ensureSettlements();
+}
+
+function handleMaterialsPrint() {
+  const format = state.materials.format;
+  els.materialsPrint.className = `materials-print materials-print--${format}`;
+  els.materialsPrint.innerHTML = buildMaterialSvg(format, state.materials.city);
+  let style = byId('materials-page-style');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'materials-page-style';
+    document.head.appendChild(style);
+  }
+  style.textContent = `@page { size: ${format === 'flyer' ? 'A5' : 'A4'} portrait; margin: 0; }`;
+  document.body.classList.add('materials-printing');
+  window.print();
+}
+
+function cleanupMaterialsPrint() {
+  document.body.classList.remove('materials-printing');
+  if (els.materialsPrint) {
+    els.materialsPrint.replaceChildren();
+    els.materialsPrint.className = 'materials-print';
+  }
+  byId('materials-page-style')?.remove();
+}
+
 function makeButton(text, className, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -1077,6 +1475,12 @@ function appendFlags(container, item) {
     expired.className = 'admin-flag';
     expired.textContent = 'Срок истёк';
     container.appendChild(expired);
+  }
+  if (item.verifiedAt) {
+    const verified = document.createElement('span');
+    verified.className = 'admin-flag';
+    verified.textContent = 'Проверен';
+    container.appendChild(verified);
   }
 }
 
@@ -1135,10 +1539,27 @@ function buildItem(item) {
     article.appendChild(needed);
   }
 
+  if (item.verifiedAt) {
+    const verifiedDate = formatDate(item.verifiedAt);
+    if (verifiedDate) {
+      const verified = document.createElement('p');
+      verified.className = 'admin-date';
+      verified.textContent = `Проверен администратором: ${verifiedDate}`;
+      article.appendChild(verified);
+    }
+  }
+
   const actions = document.createElement('div');
   actions.className = 'admin-item-actions';
   actions.appendChild(
     makeButton('Изменить', 'button button--outline button--sm', () => openEditDialog(item)),
+  );
+  actions.appendChild(
+    makeButton(
+      item.verifiedAt ? 'Снять отметку' : 'Отметить проверенным',
+      'button button--outline button--sm',
+      () => toggleVerified(item),
+    ),
   );
   if (item.hidden) {
     actions.appendChild(
@@ -1279,6 +1700,7 @@ async function restoreArchive(item) {
       hidden: item.hidden,
       confirmed_at: item.confirmedAt || null,
       needed_until: item.neededUntil || null,
+      verified_at: item.verifiedAt || null,
       created_at: item.createdAt || new Date().toISOString(),
     });
     if (restored) {
@@ -1326,6 +1748,37 @@ async function toggleHidden(item) {
   } catch (error) {
     console.error('Не удалось изменить видимость адреса:', error);
     showToast('Не удалось изменить видимость адреса. Попробуйте ещё раз.');
+  }
+}
+
+async function toggleVerified(item) {
+  const next = !item.verifiedAt;
+  try {
+    const result = await callRpc('admin_set_address_verified', {
+      p_password: state.password,
+      p_address_id: item.id,
+      p_verified: next,
+    });
+    if (result !== true) {
+      const stillValid = await callRpc('admin_check_password', { p_password: state.password });
+      if (stillValid !== true) {
+        leavePanel('Сессия устарела — войдите заново.');
+        return;
+      }
+      showToast('Не удалось изменить отметку проверки. Попробуйте ещё раз.');
+      return;
+    }
+    const stamp = next ? new Date().toISOString() : '';
+    for (const list of [state.addresses, state.reports]) {
+      if (!Array.isArray(list)) continue;
+      const row = list.find((entry) => entry.id === item.id);
+      if (row) row.verifiedAt = stamp;
+    }
+    renderPanel();
+    showToast(next ? 'Адрес отмечен как проверенный' : 'Отметка проверки снята');
+  } catch (error) {
+    console.error('Не удалось изменить отметку проверки:', error);
+    showToast('Не удалось изменить отметку проверки. Попробуйте ещё раз.');
   }
 }
 
@@ -1623,6 +2076,7 @@ function exportCsv() {
     'Скрыт',
     'Дата добавления',
     'Нужно до',
+    'Проверен',
   ];
   const rows = list.map((item) => [
     item.city,
@@ -1635,6 +2089,7 @@ function exportCsv() {
     item.hidden ? 'Да' : 'Нет',
     formatShortDate(item.createdAt),
     formatDateOnly(item.neededUntil),
+    item.verifiedAt ? 'Да' : 'Нет',
   ]);
   const csv = `\uFEFF${[header, ...rows]
     .map((row) => row.map(csvEscape).join(';'))
@@ -1834,6 +2289,7 @@ function bindEvents() {
   els.toggle.addEventListener('click', togglePassword);
   els.logout.addEventListener('click', () => leavePanel());
   els.refresh.addEventListener('click', () => loadCurrent());
+  window.addEventListener('afterprint', cleanupMaterialsPrint);
   els.emptyAction.addEventListener('click', () => loadCurrent());
   els.exportButton.addEventListener('click', () => exportCsv());
   els.backupButton.addEventListener('click', () => openBackupDialog());
@@ -1950,6 +2406,7 @@ function cacheElements() {
   els.backupSummary = byId('backup-summary');
   els.backupImport = byId('backup-import');
   els.backupError = byId('backup-error');
+  els.materialsPrint = byId('materials-print');
   els.toast = byId('toast');
 }
 

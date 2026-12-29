@@ -516,4 +516,175 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('фильтр «Срочно» и «Поделиться списком»', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const shift = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return fmt(d);
+    };
+    const base = {
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      createdAt: new Date().toISOString(),
+    };
+    const seeded = [
+      { ...base, id: 'local-expired', city: 'Сунжа', address: 'ул. Просроченная, 1', who: 'Просроченный адрес', neededUntil: shift(-1) },
+      { ...base, id: 'local-soon', city: 'Сунжа', address: 'ул. Срочная, 2', who: 'Срочный адрес', neededUntil: shift(5) },
+      { ...base, id: 'local-later', city: 'Сунжа', address: 'ул. Спокойная, 3', who: 'Несрочный адрес', neededUntil: shift(20) },
+      { ...base, id: 'local-hidden', city: 'Сунжа', address: 'ул. Скрытая, 4', who: 'Скрытый адрес', hidden: true },
+      { ...base, id: 'local-other', city: 'Назрань', address: 'ул. Обычная, 5', who: 'Обычный адрес' },
+    ];
+    await page.addInitScript((rows) => {
+      try {
+        Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      } catch {
+        // ignore
+      }
+      window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+    }, seeded);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#cards .card')).toHaveCount(3);
+
+    await page.locator('#category-filters').getByRole('button', { name: 'Срочно' }).click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    const cards = page.locator('#cards .card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toContainText('Просроченный адрес');
+    await expect(cards.nth(0).locator('[data-slot="expired-badge"]')).toBeVisible();
+    await expect(cards.nth(1)).toContainText('Срочный адрес');
+    await expect(cards.nth(1).locator('[data-slot="needed-row"]')).toBeVisible();
+    await expect(cards.nth(1).locator('[data-slot="expired-badge"]')).toBeHidden();
+
+    // «Поделиться списком» собирает только видимые адреса текущего фильтра
+    await expect(page.locator('#share-list')).toBeVisible();
+    await page.locator('#share-list').click();
+    await expect(page.locator('#toast')).toHaveText(
+      'Список скопирован — можно отправить в мессенджере',
+    );
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toContain('Садака — помощь рядом. Сунжа');
+    expect(clipboard).toContain('1. Просроченный адрес — Сунжа, ул. Просроченная, 1');
+    expect(clipboard).toContain('2. Срочный адрес — Сунжа, ул. Срочная, 2');
+    expect(clipboard).not.toContain('Несрочный адрес');
+    expect(clipboard).not.toContain('Скрытый адрес');
+    expect(clipboard).toContain(`city=${encodeURIComponent('Сунжа')}`);
+
+    // Пустой результат фильтра «Срочно» и возврат к списку
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await cityDialog.locator('#city-search-sheet').fill('назрань');
+    await cityDialog.locator('.city-row').click();
+    await expect(cityDialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await page.locator('#category-filters').getByRole('button', { name: 'Срочно' }).click();
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await expect(page.locator('#empty-title')).toHaveText('Срочных адресов нет');
+    await expect(page.locator('#share-list')).toBeHidden();
+    await expect(page.locator('#empty-action')).toHaveText('Показать все адреса');
+    await page.locator('#empty-action').click();
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#share-list')).toBeVisible();
+
+    // В городе без адресов кнопка «Поделиться списком» скрыта
+    await page.locator('#city-select-mobile').click();
+    await cityDialog.locator('#city-search-sheet').fill('магас');
+    await cityDialog.locator('.city-row').click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Магас');
+    await expect(page.locator('#share-list')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('крупный шрифт: переключатель, сохранение и отсутствие переполнения', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'sadaka.localAddresses.v1',
+        JSON.stringify([
+          {
+            id: 'local-big',
+            city: 'Сунжа',
+            address: 'ул. Крупная, 1',
+            who: 'Семья с детьми',
+            category: 'food',
+            description: 'Нужны продукты для семьи на неделю.',
+            contact: '',
+            isDemo: false,
+            helpDone: false,
+            hidden: false,
+            createdAt: new Date().toISOString(),
+          },
+        ]),
+      );
+    });
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const html = page.locator('html');
+    await expect(html).not.toHaveAttribute('data-font');
+    const before = await page
+      .locator('.card-title')
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+
+    await page.locator('#theme-open').click();
+    const themeDialog = page.locator('#theme-dialog');
+    await expect(themeDialog).toBeVisible();
+    await themeDialog.locator('label.theme-option', { hasText: 'Крупный шрифт' }).click();
+    await expect(page.locator('#large-font-toggle')).toBeChecked();
+    await expect(html).toHaveAttribute('data-font', 'large');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.largeFont'))).toBe('1');
+    const after = await page
+      .locator('.card-title')
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    expect(after).toBeGreaterThan(before * 1.15);
+    expect(
+      await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)),
+    ).toBeGreaterThan(18);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await page.reload();
+    await expect(html).toHaveAttribute('data-font', 'large');
+    await expect(page.locator('#cards .card-title')).toContainText('Семья с детьми');
+
+    await page.locator('#theme-open').click();
+    await themeDialog.locator('label.theme-option', { hasText: 'Крупный шрифт' }).click();
+    await expect(page.locator('#large-font-toggle')).not.toBeChecked();
+    await expect(html).not.toHaveAttribute('data-font');
+    expect(await page.evaluate(() => localStorage.getItem('sadaka.largeFont'))).toBeNull();
+    expect(
+      await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)),
+    ).toBeCloseTo(16, 1);
+
+    // Настройка не применяется к админ-панели
+    await page.evaluate(() => localStorage.setItem('sadaka.largeFont', '1'));
+    await page.goto('/sadaka-app/admin.html');
+    await expect(page.locator('html')).not.toHaveAttribute('data-font');
+
+    expect(errors).toEqual([]);
+  });
 });

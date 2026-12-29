@@ -18,6 +18,7 @@ const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
 
 const STORAGE_KEYS = Object.freeze({
   theme: 'sadaka.theme',
+  largeFont: 'sadaka.largeFont',
   city: 'sadaka.city',
   hiddenDemos: 'sadaka.hiddenDemos',
   favorites: 'sadaka.favorites.v1',
@@ -179,6 +180,7 @@ function normalizeAddress(raw) {
     hidden: Boolean(raw.hidden),
     neededUntil: typeof raw.neededUntil === 'string' ? raw.neededUntil : '',
     confirmedAt: typeof raw.confirmedAt === 'string' ? raw.confirmedAt : '',
+    verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : '',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
   };
 }
@@ -261,8 +263,34 @@ function applyTheme(pref, { persist = false } = {}) {
   });
 }
 
+function getStoredLargeFont() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEYS.largeFont) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function applyLargeFont(enabled, { persist = false } = {}) {
+  if (enabled) {
+    document.documentElement.dataset.font = 'large';
+  } else {
+    delete document.documentElement.dataset.font;
+  }
+  if (persist) {
+    try {
+      if (enabled) window.localStorage.setItem(STORAGE_KEYS.largeFont, '1');
+      else window.localStorage.removeItem(STORAGE_KEYS.largeFont);
+    } catch {
+      // localStorage может быть недоступен — настройка просто не сохранится
+    }
+  }
+  if (els.largeFontToggle) els.largeFontToggle.checked = Boolean(enabled);
+}
+
 function initTheme() {
   applyTheme(getStoredTheme());
+  applyLargeFont(getStoredLargeFont());
   themeMedia.addEventListener('change', () => {
     if (getStoredTheme() === 'system') applyTheme('system');
   });
@@ -272,6 +300,9 @@ function initTheme() {
       applyTheme(radio.value, { persist: true });
       if (els.themeDialog.open) els.themeDialog.close();
     });
+  });
+  els.largeFontToggle?.addEventListener('change', () => {
+    applyLargeFont(els.largeFontToggle.checked, { persist: true });
   });
 }
 
@@ -511,6 +542,39 @@ function isNeededUntilExpired(item) {
   return date.getTime() < today.getTime();
 }
 
+const URGENT_WINDOW_DAYS = 7;
+
+function isNeededUntilUrgent(item) {
+  if (item.helpDone) return false;
+  const date = parseDateOnly(item.neededUntil);
+  if (!date) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const limit = new Date(today.getTime());
+  limit.setDate(limit.getDate() + URGENT_WINDOW_DAYS);
+  return date.getTime() <= limit.getTime();
+}
+
+function sortForActiveFilter(items) {
+  if (state.category !== 'urgent') return items;
+  return items.slice().sort((a, b) => {
+    const expiredA = isNeededUntilExpired(a);
+    const expiredB = isNeededUntilExpired(b);
+    if (expiredA !== expiredB) return expiredA ? -1 : 1;
+    return (
+      String(a.neededUntil).localeCompare(String(b.neededUntil)) ||
+      String(b.createdAt).localeCompare(String(a.createdAt))
+    );
+  });
+}
+
+function formatVerifiedText(item) {
+  if (!item.verifiedAt) return '';
+  const date = new Date(item.verifiedAt);
+  if (Number.isNaN(date.getTime())) return '';
+  return `Проверен администратором · ${CONFIRM_DATE_FORMATTER.format(date)}`;
+}
+
 function isSoonArchive(item) {
   if (item.helpDone) return false;
   const reference = item.confirmedAt || item.createdAt;
@@ -639,11 +703,15 @@ function syncSearchScope() {
   });
 }
 
-function addressMatches(item, q) {
-  const neededOnly = state.category === 'needed';
-  if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
+function matchesActiveFilter(item, q) {
+  if (state.category === 'needed') return !item.helpDone && matchesAddressSearch(item, q);
+  if (state.category === 'urgent') return isNeededUntilUrgent(item) && matchesAddressSearch(item, q);
   if (state.category !== 'all' && item.category !== state.category) return false;
   return matchesAddressSearch(item, q);
+}
+
+function addressMatches(item, q) {
+  return matchesActiveFilter(item, q);
 }
 
 function visibleAllAddresses() {
@@ -655,21 +723,26 @@ function visibleAllAddresses() {
 function renderGlobalResults() {
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
   const neededOnly = state.category === 'needed';
+  const urgentOnly = state.category === 'urgent';
   const available = visibleAllAddresses();
-  const matched = available
-    .filter((item) => addressMatches(item, q))
-    .sort(
+  let matched = available.filter((item) => addressMatches(item, q));
+  if (urgentOnly) {
+    matched = sortForActiveFilter(matched);
+  } else {
+    matched.sort(
       (a, b) =>
         a.city.localeCompare(b.city, 'ru') ||
         String(b.createdAt).localeCompare(String(a.createdAt)),
     );
+  }
   const active = matched.filter((item) => !item.helpDone);
-  const done = neededOnly ? [] : matched.filter((item) => item.helpDone);
+  const done = neededOnly || urgentOnly ? [] : matched.filter((item) => item.helpDone);
 
   els.demosHideAll.hidden = true;
   els.demosShowHidden.hidden = true;
   els.resultsInfo.hidden = false;
   els.resultsInfo.textContent = `Найдено: ${matched.length}`;
+  els.shareList.hidden = matched.length === 0;
   els.cards.setAttribute('aria-busy', 'false');
   els.cards.replaceChildren();
 
@@ -683,6 +756,14 @@ function renderGlobalResults() {
       els.emptyAction.hidden = false;
       els.emptyAction.textContent = 'Добавить адрес';
       els.emptyAction.onclick = () => openAddDialog();
+    } else if (urgentOnly) {
+      els.emptyIconUse.setAttribute('href', '#i-calendar');
+      els.emptyTitle.textContent = 'Срочных адресов нет';
+      els.emptyText.textContent =
+        'Сейчас нет адресов, которым помощь нужна в ближайшие 7 дней или срок уже истёк.';
+      els.emptyAction.hidden = false;
+      els.emptyAction.textContent = 'Показать все адреса';
+      els.emptyAction.onclick = () => resetFilters();
     } else {
       els.emptyIconUse.setAttribute('href', '#i-search');
       els.emptyTitle.textContent = 'Ничего не найдено';
@@ -856,6 +937,7 @@ function mapSupabaseAddress(row) {
     hidden: Boolean(row.hidden),
     neededUntil: typeof row.needed_until === 'string' ? row.needed_until : '',
     confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
+    verifiedAt: typeof row.verified_at === 'string' ? row.verified_at : '',
     createdAt: row.created_at,
   });
 }
@@ -1262,19 +1344,19 @@ function renderResults(group) {
   const all = group.items;
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
   const neededOnly = state.category === 'needed';
-  const filtered = all.filter((item) => {
-    if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
-    if (state.category !== 'all' && item.category !== state.category) return false;
-    return matchesAddressSearch(item, q);
-  });
-  const visible = filtered.filter((item) => !(item.isDemo && state.hiddenDemos.has(item.id)));
+  const urgentOnly = state.category === 'urgent';
+  const filtered = all.filter((item) => matchesActiveFilter(item, q));
+  const visible = sortForActiveFilter(
+    filtered.filter((item) => !(item.isDemo && state.hiddenDemos.has(item.id))),
+  );
   const active = visible.filter((item) => !item.helpDone);
-  const done = neededOnly ? [] : visible.filter((item) => item.helpDone);
+  const done = neededOnly || urgentOnly ? [] : visible.filter((item) => item.helpDone);
   const demosInCity = all.filter((item) => item.isDemo);
   const hiddenDemosInCity = demosInCity.filter((item) => state.hiddenDemos.has(item.id));
   const visibleDemosInCity = demosInCity.filter((item) => !state.hiddenDemos.has(item.id));
   const filtersActive = Boolean(q) || state.category !== 'all';
 
+  els.shareList.hidden = visible.length === 0;
   els.resultsInfo.hidden = !filtersActive;
   els.resultsInfo.textContent = filtersActive ? `Найдено: ${visible.length}` : '';
   els.demosHideAll.hidden = visibleDemosInCity.length === 0;
@@ -1337,6 +1419,12 @@ function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hidd
     text = 'В этом населённом пункте ещё никто не добавил адрес. Вы можете сделать это первым.';
     actionText = 'Добавить адрес';
     action = () => openAddDialog();
+  } else if (state.category === 'urgent' && filteredCount === 0) {
+    icon = 'i-calendar';
+    title = 'Срочных адресов нет';
+    text = 'Сейчас нет адресов, которым помощь нужна в ближайшие 7 дней или срок уже истёк.';
+    actionText = 'Показать все адреса';
+    action = () => resetFilters();
   } else if (filteredCount === 0) {
     icon = 'i-search';
     title = 'Ничего не найдено';
@@ -1375,6 +1463,7 @@ function showEmptyFor(group, { filteredCount, hiddenMatches, filtersActive, hidd
 
 function renderLoading() {
   els.resultsInfo.hidden = true;
+  els.shareList.hidden = true;
   els.demosHideAll.hidden = true;
   els.demosShowHidden.hidden = true;
   els.emptyState.hidden = true;
@@ -1411,6 +1500,7 @@ function renderLoading() {
 
 function renderLoadError() {
   els.resultsInfo.hidden = true;
+  els.shareList.hidden = true;
   els.demosHideAll.hidden = true;
   els.demosShowHidden.hidden = true;
   els.emptyState.hidden = true;
@@ -1444,6 +1534,7 @@ function renderLoadError() {
 
 function renderNoCities() {
   els.resultsInfo.hidden = true;
+  els.shareList.hidden = true;
   els.demosHideAll.hidden = true;
   els.demosShowHidden.hidden = true;
   els.cards.hidden = true;
@@ -1575,6 +1666,14 @@ function buildCard(item) {
       slot('confirmed-row').hidden = true;
     }
 
+    const verifiedText = shared && !state.offline ? formatVerifiedText(item) : '';
+    if (verifiedText) {
+      slot('verified-row').hidden = false;
+      slot('verified').textContent = verifiedText;
+    } else {
+      slot('verified-row').hidden = true;
+    }
+
     const neededText = formatNeededUntil(item.neededUntil);
     if (neededText) {
       slot('needed-row').hidden = false;
@@ -1702,6 +1801,80 @@ async function handleShare(item) {
     ok
       ? 'Текст скопирован — можно отправить в мессенджере'
       : 'Не удалось скопировать текст. Попробуйте ещё раз.',
+  );
+}
+
+function shareCityUrl(city) {
+  const params = new URLSearchParams();
+  if (city) params.set('city', city);
+  const query = params.toString();
+  return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
+}
+
+function collectShareListItems() {
+  if (!state.addresses || state.loading || state.loadError) return [];
+  const q = state.query.trim().toLocaleLowerCase('ru-RU');
+  const splitShown = (items) => {
+    const active = items.filter((item) => !item.helpDone);
+    const done =
+      state.category === 'needed' || state.category === 'urgent'
+        ? []
+        : items.filter((item) => item.helpDone);
+    return [...active, ...done];
+  };
+  if (state.searchScope === 'all') {
+    let matched = visibleAllAddresses().filter((item) => addressMatches(item, q));
+    matched =
+      state.category === 'urgent'
+        ? sortForActiveFilter(matched)
+        : matched.sort(
+            (a, b) =>
+              a.city.localeCompare(b.city, 'ru') ||
+              String(b.createdAt).localeCompare(String(a.createdAt)),
+          );
+    return splitShown(matched);
+  }
+  const group = currentGroup();
+  if (!group) return [];
+  const visible = group.items.filter(
+    (item) =>
+      !item.hidden &&
+      !(item.isDemo && state.hiddenDemos.has(item.id)) &&
+      addressMatches(item, q),
+  );
+  return splitShown(state.category === 'urgent' ? sortForActiveFilter(visible) : visible);
+}
+
+function buildShareListText(items) {
+  const heading =
+    state.searchScope === 'all'
+      ? 'Садака — помощь рядом. Адреса по Ингушетии'
+      : `Садака — помощь рядом. ${state.city}`;
+  const lines = items.map((item, index) => {
+    const category = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
+    return `${index + 1}. ${item.who} — ${item.city}, ${item.address}. ${category}: ${item.description}`;
+  });
+  const link = state.searchScope === 'all' ? shareUrl() : shareCityUrl(state.city);
+  return [heading, '', ...lines, '', link].join('\n');
+}
+
+async function handleShareList() {
+  const items = collectShareListItems();
+  if (items.length === 0) return;
+  const text = buildShareListText(items);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Садака — помощь рядом', text });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  const ok = await copyToClipboard(text);
+  showToast(
+    ok
+      ? 'Список скопирован — можно отправить в мессенджере'
+      : 'Не удалось скопировать список. Попробуйте ещё раз.',
   );
 }
 
@@ -2098,13 +2271,12 @@ function buildPrintView() {
   if (!group) return;
 
   const q = state.query.trim().toLocaleLowerCase('ru-RU');
-  const neededOnly = state.category === 'needed';
-  const items = group.items.filter((item) => {
-    if (item.isDemo && state.hiddenDemos.has(item.id)) return false;
-    if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
-    if (state.category !== 'all' && item.category !== state.category) return false;
-    return matchesAddressSearch(item, q);
-  });
+  const items = sortForActiveFilter(
+    group.items.filter((item) => {
+      if (item.isDemo && state.hiddenDemos.has(item.id)) return false;
+      return matchesActiveFilter(item, q);
+    }),
+  );
 
   const head = document.createElement('header');
   head.className = 'print-head';
@@ -2849,6 +3021,7 @@ function bindEvents() {
     els.errReportReason.hidden = true;
   });
   els.feedbackOpen.addEventListener('click', () => openFeedbackDialog());
+  els.shareList.addEventListener('click', () => handleShareList());
   els.feedbackForm.addEventListener('submit', submitFeedback);
   els.feedbackForm.addEventListener('input', handleFeedbackInput);
   window.addEventListener('afterprint', () => els.printView.replaceChildren());
@@ -2918,7 +3091,14 @@ function bindEvents() {
     const chip = event.target instanceof Element ? event.target.closest('.chip') : null;
     if (!chip) return;
     const category = chip.dataset.category || 'all';
-    if (category !== 'all' && category !== 'needed' && !CATEGORY_LABELS[category]) return;
+    if (
+      category !== 'all' &&
+      category !== 'needed' &&
+      category !== 'urgent' &&
+      !CATEGORY_LABELS[category]
+    ) {
+      return;
+    }
     if (state.category === category) return;
     state.category = category;
     syncCategoryChips();
@@ -2994,6 +3174,7 @@ function cacheElements() {
     'search-scope',
     'category-filters',
     'results-info',
+    'share-list',
     'demos-hide-all',
     'demos-show-hidden',
     'cards',
@@ -3037,6 +3218,7 @@ function cacheElements() {
     'route-list',
     'route-hint',
     'theme-dialog',
+    'large-font-toggle',
     'add-dialog',
     'add-form',
     'form-error',

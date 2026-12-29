@@ -129,6 +129,7 @@ function versionAssets(html) {
     ['href="favicon.svg"', 'favicon.svg'],
     ['href="styles.css"', 'styles.css'],
     ['src="theme-init.js"', 'theme-init.js'],
+    ['src="vendor/qrcode.js"', 'vendor/qrcode.js'],
     ['src="app.js"', 'app.js'],
     ['src="admin.js"', 'admin.js'],
     ['src="vendor/qrcode.js"', 'vendor/qrcode.js'],

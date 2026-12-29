@@ -146,6 +146,16 @@ async function setupAdminMock(page, options = {}) {
       row.hidden = Boolean(body.p_hidden);
       return respond(200, true);
     }
+    if (pathname.endsWith('/rpc/admin_set_address_verified')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_set_address_verified', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
+      if (!body.p_address_id || body.p_verified === undefined) return respond(200, false);
+      const row = rows.find((entry) => entry.id === body.p_address_id);
+      if (!row) return respond(200, false);
+      row.verified_at = body.p_verified ? new Date().toISOString() : null;
+      return respond(200, true);
+    }
     if (pathname.endsWith('/rpc/admin_list_archive')) {
       const body = JSON.parse(request.postData());
       if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
@@ -174,6 +184,7 @@ async function setupAdminMock(page, options = {}) {
         hidden: Boolean(archived.hidden),
         confirmed_at: archived.confirmed_at || null,
         needed_until: archived.needed_until || null,
+        verified_at: archived.verified_at || null,
         created_at: archived.created_at,
       });
       return respond(200, true);
@@ -308,7 +319,7 @@ test.describe('Садака — админ-панель', () => {
       if (message.type() === 'error') errors.push(message.text());
     });
 
-    const { deleted } = await setupAdminMock(page);
+    const { deleted, rpcCalls } = await setupAdminMock(page);
 
     await page.goto('/sadaka-app/admin.html');
     await expect(page).toHaveTitle(/Админ-панель/);
@@ -341,6 +352,20 @@ test.describe('Садака — админ-панель', () => {
     await expect(hiddenItem).toContainText('Помощь оказана');
     await expect(hiddenItem).toContainText('Контакт: +7 (900) 000-00-09');
     await expect(hiddenItem.getByRole('button', { name: 'Вернуть в список' })).toBeVisible();
+
+    // Отметка «Проверен» ставится и снимается через администратора
+    const commonItem = page.locator('#admin-list .admin-item', { hasText: 'ул. Общая, 5' });
+    await commonItem.getByRole('button', { name: 'Отметить проверенным' }).click();
+    await expect(page.locator('#toast')).toHaveText('Адрес отмечен как проверенный');
+    await expect(commonItem).toContainText('Проверен');
+    await expect(commonItem).toContainText('Проверен администратором:');
+    await expect(commonItem.getByRole('button', { name: 'Снять отметку' })).toBeVisible();
+    await commonItem.getByRole('button', { name: 'Снять отметку' }).click();
+    await expect(page.locator('#toast')).toHaveText('Отметка проверки снята');
+    await expect(commonItem.getByRole('button', { name: 'Отметить проверенным' })).toBeVisible();
+    const verifiedCalls = rpcCalls.filter((call) => call.name === 'admin_set_address_verified');
+    expect(verifiedCalls.map((call) => call.body.p_verified)).toEqual([true, false]);
+    expect(verifiedCalls[0].body.p_address_id).toBe('11111111-1111-4111-8111-111111111111');
 
     // Поиск по списку
     await page.locator('#admin-search').fill('скрыт');
@@ -491,7 +516,7 @@ test.describe('Садака — админ-панель', () => {
     expect(filteredCsv.charCodeAt(0)).toBe(0xfeff);
     const filteredLines = filteredCsv.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(filteredLines[0]).toBe(
-      'Город;Адрес;Кто нуждается;Тип помощи;Описание;Контакт;Помощь оказана;Скрыт;Дата добавления;Нужно до',
+      'Город;Адрес;Кто нуждается;Тип помощи;Описание;Контакт;Помощь оказана;Скрыт;Дата добавления;Нужно до;Проверен',
     );
     expect(filteredLines).toHaveLength(2);
     expect(filteredLines[1]).toContain('ул. Скрытая, 1');
@@ -507,7 +532,7 @@ test.describe('Садака — админ-панель', () => {
     expect(fullLines).toHaveLength(3);
     const updatedRow = fullLines.find((line) => line.includes('ул. Новая, 10'));
     expect(updatedRow).toBe(
-      `Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026;${futureDisplay}`,
+      `Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026;${futureDisplay};Нет`,
     );
 
     expect(errors).toEqual([]);
@@ -826,6 +851,66 @@ test.describe('Садака — админ-панель', () => {
     const importCall = rpcCalls.find((call) => call.name === 'admin_import_backup');
     expect(importCall.body.p_data.addresses).toHaveLength(1);
     expect(importCall.body.p_data.archive).toHaveLength(1);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('материалы для печати: плакат и листовка с QR-кодом', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await setupAdminMock(page);
+    await page.addInitScript(() => {
+      window.__printCalls = 0;
+      window.print = () => {
+        window.__printCalls += 1;
+      };
+    });
+
+    await login(page);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Материалы' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Материалы');
+    await expect(page.locator('#admin-toolbar')).toBeHidden();
+    await expect(page.locator('#admin-export')).toBeHidden();
+    await expect(page.locator('#admin-backup')).toBeHidden();
+    await expect(page.locator('#admin-stale-filter')).toBeHidden();
+
+    const preview = page.locator('#materials-preview');
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('svg')).toHaveCount(2);
+    await expect(preview).toContainText('Помощь рядом');
+    await expect(preview).toContainText('Сайт не собирает деньги');
+    await expect(page.locator('#admin-summary')).toHaveText('Плакат A4 · Все города');
+
+    const select = page.locator('#material-city');
+    await expect(select).toHaveValue('');
+    await expect(select.locator('option', { hasText: 'Назрань' })).toHaveCount(1);
+    await select.selectOption('Назрань');
+    await expect(page.locator('#admin-summary')).toHaveText('Плакат A4 · Назрань');
+    await expect(preview).toContainText('Назрань');
+
+    await page.locator('label.segmented-option', { hasText: 'Листовка' }).click();
+    await expect(page.locator('#admin-summary')).toHaveText('Листовка A5 · Назрань');
+    await expect(preview.locator('svg').first()).toHaveAttribute('viewBox', '0 0 559 794');
+
+    await page.locator('#material-print').click();
+    expect(await page.evaluate(() => window.__printCalls)).toBe(1);
+    await expect(page.locator('#materials-print svg')).toHaveCount(1);
+    await expect(page.locator('#materials-print svg').first()).toHaveAttribute(
+      'viewBox',
+      '0 0 559 794',
+    );
+    await expect(page.locator('body')).toHaveClass(/materials-printing/);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('body')).not.toHaveClass(/materials-printing/);
+    await expect(page.locator('#materials-print svg')).toHaveCount(0);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
 
     expect(errors).toEqual([]);
   });

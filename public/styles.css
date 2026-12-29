@@ -3328,6 +3328,496 @@ dialog.sheet::backdrop {
   }
 }
 
+/* Карточка: проверенный адрес */
+
+.card-verified {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.card-verified .icon {
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+
+/* Настройки: крупный шрифт */
+
+.theme-options--toggle {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* Админ-панель: материалы для печати */
+
+.admin-list.admin-materials {
+  display: block;
+}
+
+.admin-materials {
+  display: grid;
+  gap: 18px;
+}
+
+.materials-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.materials-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.materials-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.materials-field .segmented {
+  margin-bottom: 0;
+}
+
+.materials-hint {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.materials-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.materials-preview-title {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.materials-preview {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.materials-preview svg {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  border: 1px solid var(--line);
+  background: #f7f6f3;
+}
+
+.materials-print {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .admin-materials {
+    grid-template-columns: 280px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .materials-controls {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+@media print {
+  body.materials-printing > *:not(#materials-print) {
+    display: none !important;
+  }
+
+  body.materials-printing #materials-print {
+    display: block !important;
+  }
+
+  body.materials-printing #materials-print svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  body.materials-printing #materials-print.materials-print--poster svg {
+    width: 210mm;
+    height: 297mm;
+  }
+
+  body.materials-printing #materials-print.materials-print--flyer svg {
+    width: 148mm;
+    height: 210mm;
+  }
+}
+
+/* Крупный шрифт на сайте (не меняет печать и админ-панель) */
+
+@media screen {
+  html[data-font="large"] body {
+    font-size: 19px;
+  }
+
+  html[data-font="large"] .skip-link {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .eyebrow {
+    font-size: 13px;
+  }
+
+  html[data-font="large"] .small {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .brand-name {
+    font-size: 29px;
+  }
+
+  html[data-font="large"] .brand-tagline {
+    font-size: 11.5px;
+  }
+
+  html[data-font="large"] .button {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .button--header,
+  html[data-font="large"] .button--sm {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .text-button {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .hero h1 {
+    font-size: clamp(52px, 15vw, 67px);
+  }
+
+  html[data-font="large"] .lead {
+    font-size: 18.5px;
+  }
+
+  html[data-font="large"] .hero-stats dt {
+    font-size: 12px;
+  }
+
+  html[data-font="large"] .hero-stats dd {
+    font-size: 36px;
+  }
+
+  html[data-font="large"] .section-title {
+    font-size: 32px;
+  }
+
+  html[data-font="large"] .panel-count {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .city-group-label {
+    font-size: 12px;
+  }
+
+  html[data-font="large"] .city-row {
+    font-size: 18px;
+  }
+
+  html[data-font="large"] .city-row-count {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .mobile-city-name {
+    font-size: clamp(43px, 13vw, 55px);
+  }
+
+  html[data-font="large"] .mobile-city-meta {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .city-title {
+    font-size: clamp(45px, 5.3vw, 64px);
+  }
+
+  html[data-font="large"] .city-meta {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .chip {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .results-info {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .input {
+    font-size: 19px;
+  }
+
+  html[data-font="large"] .label {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .optional {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .hint {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .field-error {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .segmented-option span {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .choice span {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .counter {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .checkbox {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .form-intro {
+    font-size: 18px;
+  }
+
+  html[data-font="large"] .notice,
+  html[data-font="large"] .duplicate-notice,
+  html[data-font="large"] .duplicate-notice p {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .form-error {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .sheet-title {
+    font-size: 34px;
+  }
+
+  html[data-font="large"] .city-row--sheet {
+    font-size: 19px;
+  }
+
+  html[data-font="large"] .city-row--sheet .city-row-name {
+    font-size: 25px;
+  }
+
+  html[data-font="large"] .city-sheet-empty {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .route-address {
+    font-size: 25px;
+  }
+
+  html[data-font="large"] .route-option-name {
+    font-size: 18px;
+  }
+
+  html[data-font="large"] .route-option-hint {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .route-recommended {
+    font-size: 11.5px;
+  }
+
+  html[data-font="large"] .theme-option-name {
+    font-size: 18px;
+  }
+
+  html[data-font="large"] .theme-option-desc {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .footer-about-text {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .footer-link {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .footer-note,
+  html[data-font="large"] .footer-fine {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .toast {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .card-title {
+    font-size: clamp(30px, 7.7vw, 37px);
+  }
+
+  html[data-font="large"] .card-address {
+    font-size: 18px;
+  }
+
+  html[data-font="large"] .card-description {
+    font-size: 18.5px;
+  }
+
+  html[data-font="large"] .card-contact {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .card-needed,
+  html[data-font="large"] .card-confirmed,
+  html[data-font="large"] .card-verified {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .card-city {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .card-city-go {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .card-hide {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .badge-category,
+  html[data-font="large"] .badge-demo,
+  html[data-font="large"] .badge-done,
+  html[data-font="large"] .badge-stale {
+    font-size: 12px;
+  }
+
+  html[data-font="large"] .card-tool {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .done-summary {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .empty h3 {
+    font-size: 31px;
+  }
+
+  html[data-font="large"] .empty p {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .favorite-item h3 {
+    font-size: 26px;
+  }
+
+  html[data-font="large"] .favorite-item p {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .favorite-item .favorite-item-meta {
+    font-size: 14.5px;
+  }
+
+  html[data-font="large"] .hero-summary-title {
+    font-size: 13px;
+  }
+
+  html[data-font="large"] .hero-summary-brief {
+    font-size: 15px;
+  }
+
+  html[data-font="large"] .hero-summary-stats dt {
+    font-size: 13px;
+  }
+
+  html[data-font="large"] .hero-summary-stats dd {
+    font-size: 34px;
+  }
+
+  html[data-font="large"] .hero-summary-categories li {
+    font-size: 16px;
+  }
+
+  html[data-font="large"] .offline-bar {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .favorites-count {
+    font-size: 12px;
+  }
+
+  @media (max-width: 389px) {
+    html[data-font="large"] .brand-name {
+      font-size: 25px;
+    }
+  }
+
+  @media (min-width: 560px) {
+    html[data-font="large"] .lead {
+      font-size: 20.5px;
+    }
+
+    html[data-font="large"] .hero-stats dd {
+      font-size: 41px;
+    }
+  }
+
+  @media (min-width: 900px) {
+    html[data-font="large"] .brand-name {
+      font-size: 31px;
+    }
+
+    html[data-font="large"] .hero h1 {
+      font-size: clamp(67px, 7vw, 94px);
+    }
+
+    html[data-font="large"] .lead {
+      font-size: 21.5px;
+    }
+
+    html[data-font="large"] .hero-stats dd {
+      font-size: 55px;
+    }
+
+    html[data-font="large"] .card-title {
+      font-size: 36px;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
