@@ -15,8 +15,9 @@ async function precache() {
   try {
     const response = await fetch(INDEX_URL, { cache: 'reload' });
     if (response && response.ok) {
+      const copy = response.clone();
       html = await response.text();
-      await cache.put(INDEX_URL, response.clone());
+      await cache.put(INDEX_URL, copy);
       await cache.put(
         SCOPE_URL.href,
         new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
