@@ -324,11 +324,11 @@
     var stepsTop = whatText.nextBaseline + 34;
     drawStepsColumns(M, C, stepsTop, p);
 
-    var whyLabelY = stepsTop + 190;
+    var whyLabelY = stepsTop + 204;
     drawSectionLabel(CONTENT.whyLabel, M, whyLabelY, C, p);
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 54, C, 45, font(32, 500, SANS), p.soft);
 
-    var qrTop = whyText.nextBaseline + 40;
+    var qrTop = whyText.nextBaseline + 32;
     drawQrBlock(M, C, qrTop, p, 220);
   }
 
@@ -364,11 +364,11 @@
     drawStepsRows(M, C, stepsTop, p);
     var afterSteps = stepsTop + 108 * CONTENT.steps.length;
 
-    var whyLabelY = afterSteps + 50;
+    var whyLabelY = afterSteps + 64;
     drawSectionLabel(CONTENT.whyLabel, M, whyLabelY, C, p);
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 62, C, 52, font(36, 500, SANS), p.soft);
 
-    var qrTop = whyText.nextBaseline + 44;
+    var qrTop = whyText.nextBaseline + 36;
     drawQrBlock(M, C, qrTop, p, 256);
   }
 
