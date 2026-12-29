@@ -14,62 +14,69 @@ function corsHeaders(request) {
   };
 }
 
-async function setupAdminMock(page) {
-  let rows = [
-    {
-      id: '11111111-1111-4111-8111-111111111111',
-      city: 'Сунжа',
-      address: 'ул. Общая, 5',
-      who: 'Семья из пяти человек',
-      category: 'food',
-      description: 'Нужны продукты на неделю.',
-      contact: '',
-      is_demo: false,
-      help_done: false,
-      hidden: false,
-      created_at: '2026-12-01T10:00:00+00:00',
-    },
-    {
-      id: '22222222-2222-4222-8222-222222222222',
-      city: 'Назрань',
-      address: 'ул. Скрытая, 1',
-      who: 'Скрытый адрес',
-      category: 'other',
-      description: 'Скрыт до проверки после жалоб.',
-      contact: '+7 (900) 000-00-09',
-      is_demo: false,
-      help_done: true,
-      hidden: true,
-      created_at: '2026-12-02T10:00:00+00:00',
-    },
-  ];
-  const reportsByAddress = new Map([
+const DEFAULT_ROWS = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    city: 'Сунжа',
+    address: 'ул. Общая, 5',
+    who: 'Семья из пяти человек',
+    category: 'food',
+    description: 'Нужны продукты на неделю.',
+    contact: '',
+    is_demo: false,
+    help_done: false,
+    hidden: false,
+    confirmed_at: null,
+    created_at: '2026-12-01T10:00:00+00:00',
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    city: 'Назрань',
+    address: 'ул. Скрытая, 1',
+    who: 'Скрытый адрес',
+    category: 'other',
+    description: 'Скрыт до проверки после жалоб.',
+    contact: '+7 (900) 000-00-09',
+    is_demo: false,
+    help_done: true,
+    hidden: true,
+    confirmed_at: null,
+    created_at: '2026-12-02T10:00:00+00:00',
+  },
+];
+
+const DEFAULT_REPORTS = [
+  [
+    '11111111-1111-4111-8111-111111111111',
     [
-      '11111111-1111-4111-8111-111111111111',
-      [
-        {
-          reason: 'spam',
-          comment: 'Ошибка в номере дома.',
-          created_at: '2026-12-20T10:00:00+00:00',
-        },
-        {
-          reason: 'not_exists',
-          comment: '',
-          created_at: '2026-12-21T10:00:00+00:00',
-        },
-      ],
+      {
+        reason: 'spam',
+        comment: 'Ошибка в номере дома.',
+        created_at: '2026-12-20T10:00:00+00:00',
+      },
+      {
+        reason: 'not_exists',
+        comment: '',
+        created_at: '2026-12-21T10:00:00+00:00',
+      },
     ],
+  ],
+  [
+    '22222222-2222-4222-8222-222222222222',
     [
-      '22222222-2222-4222-8222-222222222222',
-      [
-        {
-          reason: 'other',
-          comment: 'Проверьте адрес.',
-          created_at: '2026-12-19T10:00:00+00:00',
-        },
-      ],
+      {
+        reason: 'other',
+        comment: 'Проверьте адрес.',
+        created_at: '2026-12-19T10:00:00+00:00',
+      },
     ],
-  ]);
+  ],
+];
+
+async function setupAdminMock(page, options = {}) {
+  let rows = (options.rows || DEFAULT_ROWS).map((row) => ({ ...row }));
+  let archiveRows = (options.archive || []).map((row) => ({ ...row }));
+  const reportsByAddress = new Map(options.reports || DEFAULT_REPORTS);
   const rpcCalls = [];
   const deleted = [];
 
@@ -137,11 +144,63 @@ async function setupAdminMock(page) {
       row.hidden = Boolean(body.p_hidden);
       return respond(200, true);
     }
+    if (pathname.endsWith('/rpc/admin_list_archive')) {
+      const body = JSON.parse(request.postData());
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
+      const items = archiveRows
+        .slice()
+        .sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
+      return respond(200, items);
+    }
+    if (pathname.endsWith('/rpc/admin_restore_address')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_restore_address', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
+      const index = archiveRows.findIndex((entry) => entry.id === body.p_address_id);
+      if (index === -1) return respond(200, false);
+      const [archived] = archiveRows.splice(index, 1);
+      rows.push({
+        id: archived.id,
+        city: archived.city,
+        address: archived.address,
+        who: archived.who,
+        category: archived.category,
+        description: archived.description,
+        contact: archived.contact,
+        is_demo: Boolean(archived.is_demo),
+        help_done: Boolean(archived.help_done),
+        hidden: Boolean(archived.hidden),
+        confirmed_at: archived.confirmed_at || null,
+        created_at: archived.created_at,
+      });
+      return respond(200, true);
+    }
+    if (pathname.endsWith('/rpc/admin_purge_address')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_purge_address', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
+      const before = archiveRows.length;
+      archiveRows = archiveRows.filter((entry) => entry.id !== body.p_address_id);
+      return respond(200, archiveRows.length < before);
+    }
     if (pathname.endsWith('/rpc/admin_delete_address')) {
       const body = JSON.parse(request.postData());
       if (body.p_password !== ADMIN_PASSWORD) return respond(200, false);
       deleted.push(body.p_address_id);
-      rows = rows.filter((row) => row.id !== body.p_address_id);
+      const row = rows.find((entry) => entry.id === body.p_address_id);
+      if (!row) return respond(200, false);
+      const reports = (reportsByAddress.get(row.id) || []).map((report) => ({
+        device_id: report.device_id || 'device-test',
+        reason: report.reason,
+        comment: report.comment,
+        created_at: report.created_at,
+      }));
+      archiveRows.push({
+        ...row,
+        deleted_at: new Date().toISOString(),
+        reports,
+      });
+      rows = rows.filter((entry) => entry.id !== body.p_address_id);
       reportsByAddress.delete(body.p_address_id);
       return respond(200, true);
     }
@@ -150,6 +209,13 @@ async function setupAdminMock(page) {
   });
 
   return { rpcCalls, deleted };
+}
+
+async function login(page) {
+  await page.goto('/sadaka-app/admin.html');
+  await page.locator('#admin-password').fill(ADMIN_PASSWORD);
+  await page.locator('#admin-login-submit').click();
+  await expect(page.locator('#admin-panel')).toBeVisible();
 }
 
 test.describe('Садака — админ-панель', () => {
@@ -214,7 +280,7 @@ test.describe('Садака — админ-панель', () => {
     await page.locator('#admin-search').fill('');
     await expect(page.locator('#admin-list .admin-item')).toHaveCount(2);
 
-    // Удаление с подтверждением
+    // Удаление с подтверждением переносит адрес в корзину
     const item = page.locator('#admin-list .admin-item', { hasText: 'ул. Общая, 5' });
     await item.getByRole('button', { name: 'Удалить' }).click();
     const dialog = page.locator('#delete-dialog');
@@ -244,10 +310,7 @@ test.describe('Садака — админ-панель', () => {
 
     const { rpcCalls } = await setupAdminMock(page);
 
-    await page.goto('/sadaka-app/admin.html');
-    await page.locator('#admin-password').fill(ADMIN_PASSWORD);
-    await page.locator('#admin-login-submit').click();
-    await expect(page.locator('#admin-panel')).toBeVisible();
+    await login(page);
 
     // Редактирование адреса с теми же проверками, что и в форме добавления
     const item = page.locator('#admin-list .admin-item', { hasText: 'ул. Общая, 5' });
@@ -357,6 +420,149 @@ test.describe('Садака — админ-панель', () => {
     expect(updatedRow).toBe(
       'Сунжа;ул. Новая, 10;Семья из шести человек;Лекарства;Нужны лекарства на месяц по назначению врача.;+7 (900) 111-22-33;Нет;Нет;01.12.2026',
     );
+
+    expect(errors).toEqual([]);
+  });
+
+  test('давно не подтверждённые адреса и корзина удалённых', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = Date.now();
+    const freshIso = new Date(now - 2 * 86400000).toISOString();
+    const oldConfirmedIso = new Date(now - 45 * 86400000).toISOString();
+    const oldCreatedIso = new Date(now - 60 * 86400000).toISOString();
+    const archivedIso = new Date(now - 86400000).toISOString();
+
+    const { rpcCalls } = await setupAdminMock(page, {
+      rows: [
+        {
+          id: 'aaaa1111-1111-4111-8111-111111111111',
+          city: 'Сунжа',
+          address: 'ул. Свежая, 1',
+          who: 'Свежий адрес',
+          category: 'food',
+          description: 'Нужны продукты на неделю для семьи.',
+          contact: '',
+          is_demo: false,
+          help_done: false,
+          hidden: false,
+          confirmed_at: freshIso,
+          created_at: oldCreatedIso,
+        },
+        {
+          id: 'bbbb2222-2222-4222-8222-222222222222',
+          city: 'Назрань',
+          address: 'ул. Старая, 2',
+          who: 'Старый адрес',
+          category: 'food',
+          description: 'Нужны продукты на неделю для семьи.',
+          contact: '',
+          is_demo: false,
+          help_done: false,
+          hidden: false,
+          confirmed_at: null,
+          created_at: oldConfirmedIso,
+        },
+      ],
+      reports: [],
+      archive: [
+        {
+          id: 'cccc3333-3333-4333-8333-333333333333',
+          city: 'Назрань',
+          address: 'ул. Удалённая, 3',
+          who: 'Удалённый адрес',
+          category: 'other',
+          description: 'Удалённая запись для проверки корзины.',
+          contact: '',
+          is_demo: false,
+          help_done: false,
+          hidden: false,
+          confirmed_at: null,
+          created_at: oldCreatedIso,
+          deleted_at: archivedIso,
+          reports: [
+            { device_id: 'dev-1', reason: 'spam', comment: 'Спам', created_at: archivedIso },
+            { device_id: 'dev-2', reason: 'other', comment: '', created_at: archivedIso },
+          ],
+        },
+      ],
+    });
+
+    await login(page);
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(2);
+    const freshItem = page.locator('#admin-list .admin-item', { hasText: 'ул. Свежая, 1' });
+    const staleItem = page.locator('#admin-list .admin-item', { hasText: 'ул. Старая, 2' });
+    await expect(freshItem).not.toContainText('Давно не подтверждался');
+    await expect(staleItem).toContainText('Давно не подтверждался');
+
+    // Фильтр «Давно не подтверждённые»
+    await page.locator('#admin-stale-filter').click();
+    await expect(page.locator('#admin-stale-filter')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(1);
+    await expect(page.locator('#admin-list .admin-item')).toContainText('ул. Старая, 2');
+    await expect(page.locator('#admin-results-info')).toHaveText('Найдено: 1');
+    await page.locator('#admin-stale-filter').click();
+    await expect(page.locator('#admin-stale-filter')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(2);
+
+    // Удаление переносит адрес в корзину
+    await staleItem.getByRole('button', { name: 'Удалить' }).click();
+    const deleteDialog = page.locator('#delete-dialog');
+    await expect(deleteDialog).toBeVisible();
+    await expect(deleteDialog.locator('#delete-dialog-title')).toHaveText('Удалить адрес?');
+    await expect(deleteDialog.locator('#delete-hint')).toContainText('«Удалённые»');
+    await expect(deleteDialog.locator('#delete-confirm')).toHaveText('Удалить адрес');
+    await deleteDialog.locator('#delete-confirm').click();
+    await expect(deleteDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Адрес удалён');
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(1);
+
+    // Раздел «Удалённые»
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Удалённые' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Удалённые');
+    await expect(page.locator('#admin-summary')).toHaveText('2 адреса в корзине');
+    await expect(page.locator('#admin-toolbar')).toBeHidden();
+    await expect(page.locator('#admin-export')).toBeHidden();
+    await expect(page.locator('#admin-stale-filter')).toBeHidden();
+    const deletedItems = page.locator('#admin-list .admin-deleted-item');
+    await expect(deletedItems).toHaveCount(2);
+    const restoredCandidate = deletedItems.filter({ hasText: 'ул. Старая, 2 · Старый адрес' });
+    await expect(restoredCandidate).toHaveCount(1);
+    await expect(restoredCandidate.locator('.admin-deleted-meta')).toContainText('Удалён:');
+    await expect(restoredCandidate.locator('.admin-deleted-meta')).toContainText('Жалоб: 0');
+    const seededItem = deletedItems.filter({ hasText: 'ул. Удалённая, 3 · Удалённый адрес' });
+    await expect(seededItem.locator('.admin-deleted-meta')).toContainText('Жалоб: 2');
+
+    // Восстановление возвращает адрес в общий список
+    await restoredCandidate.getByRole('button', { name: 'Восстановить' }).click();
+    await expect(page.locator('#toast')).toHaveText('Адрес восстановлен');
+    await expect(deletedItems).toHaveCount(1);
+    await expect(page.locator('#admin-summary')).toHaveText('1 адрес в корзине');
+    const restoreCall = rpcCalls.find((call) => call.name === 'admin_restore_address');
+    expect(restoreCall.body.p_address_id).toBe('bbbb2222-2222-4222-8222-222222222222');
+
+    // Удаление навсегда с подтверждением
+    await seededItem.getByRole('button', { name: 'Удалить навсегда' }).click();
+    await expect(deleteDialog).toBeVisible();
+    await expect(deleteDialog.locator('#delete-dialog-title')).toHaveText('Удалить навсегда?');
+    await expect(deleteDialog.locator('#delete-hint')).toContainText('навсегда');
+    await expect(deleteDialog.locator('#delete-confirm')).toHaveText('Удалить навсегда');
+    await deleteDialog.locator('#delete-confirm').click();
+    await expect(deleteDialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Адрес удалён навсегда');
+    await expect(page.locator('#admin-empty')).toBeVisible();
+    await expect(page.locator('#admin-empty-title')).toHaveText('Удалённых адресов нет');
+    await expect(page.locator('#admin-summary')).toHaveText('Удалённых адресов нет');
+    const purgeCall = rpcCalls.find((call) => call.name === 'admin_purge_address');
+    expect(purgeCall.body.p_address_id).toBe('cccc3333-3333-4333-8333-333333333333');
+
+    // В разделе «Адреса» восстановленный адрес снова на месте
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Адреса' }).click();
+    await expect(page.locator('#admin-list .admin-item')).toHaveCount(2);
+    await expect(page.locator('#admin-list .admin-item', { hasText: 'ул. Старая, 2' })).toHaveCount(1);
 
     expect(errors).toEqual([]);
   });

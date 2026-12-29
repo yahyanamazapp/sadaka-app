@@ -134,6 +134,10 @@
       <rect x="3.5" y="9" width="17" height="8" rx="1.5"/>
       <path d="M7 14h10v6.5H7V14Z"/>
     </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="4" y="5" width="16" height="15" rx="2"/>
+      <path d="M8 3v4M16 3v4M4 10h16"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
@@ -261,6 +265,16 @@
               <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-print"></use></svg>
               <span>Печать</span>
             </button>
+          </div>
+          <div class="segmented search-scope" id="search-scope" role="group" aria-label="Где искать">
+            <label class="segmented-option">
+              <input type="radio" name="searchScope" value="city" checked>
+              <span>В этом городе</span>
+            </label>
+            <label class="segmented-option">
+              <input type="radio" name="searchScope" value="all">
+              <span>Везде</span>
+            </label>
           </div>
           <div class="filters" id="category-filters" role="group" aria-label="Тип помощи">
             <button class="chip" type="button" data-category="all" aria-pressed="true">Все</button>
@@ -509,6 +523,18 @@
           <p><strong>Адрес будет опубликован</strong> и станет виден всем посетителям сайта. Не указывайте лишние персональные данные — достаточно короткого описания. Телефон добавляйте только с согласия человека.</p>
         </div>
 
+        <div class="notice duplicate-notice" id="duplicate-notice" role="alert" hidden>
+          <svg class="icon notice-icon" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
+          <div class="duplicate-body">
+            <p><strong>Похоже, такой адрес уже есть</strong></p>
+            <p id="duplicate-text"></p>
+            <div class="duplicate-actions">
+              <button class="button button--outline button--sm" id="duplicate-open" type="button">Открыть этот адрес</button>
+              <button class="button button--ghost button--sm" id="duplicate-force" type="button">Всё равно опубликовать</button>
+            </div>
+          </div>
+        </div>
+
         <div class="form-error" id="form-error" role="alert" hidden></div>
 
         <fieldset class="form-field" id="field-city">
@@ -613,11 +639,17 @@
         </span>
         <span class="badge-demo" data-slot="demo-badge">Пример</span>
         <span class="badge-done" data-slot="done-badge" hidden>Помощь оказана</span>
+        <span class="badge-stale" data-slot="stale-badge" hidden>Давно не подтверждался</span>
         <button class="text-button card-hide" type="button" data-action="hide" data-slot="hide" title="Скрыть пример на этом устройстве">
           <svg class="icon icon--xs" aria-hidden="true" focusable="false"><use href="#i-eye-off"></use></svg>
           <span>Скрыть</span>
         </button>
       </div>
+      <p class="card-city" data-slot="city-row" hidden>
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-map"></use></svg>
+        <span data-slot="city-name"></span>
+        <button class="text-button card-city-go" type="button" data-action="go-city">Перейти в город</button>
+      </p>
       <h3 class="card-title" data-slot="who"></h3>
       <p class="card-address">
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-pin"></use></svg>
@@ -627,6 +659,10 @@
       <p class="card-contact" data-slot="contact-row" hidden>
         <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use data-slot="contact-icon" href="#i-phone"></use></svg>
         <span data-slot="contact"></span>
+      </p>
+      <p class="card-confirmed" data-slot="confirmed-row" hidden>
+        <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg>
+        <span data-slot="confirmed"></span>
       </p>
       <div class="card-actions">
         <button class="button button--primary button--sm" type="button" data-action="route">
@@ -650,6 +686,10 @@
         <button class="text-button card-tool" type="button" data-action="favorite" data-slot="favorite" aria-pressed="false">
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-bookmark"></use></svg>
           <span data-slot="favorite-label">В избранное</span>
+        </button>
+        <button class="text-button card-tool" type="button" data-action="confirm" data-slot="confirm" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg>
+          <span>Адрес актуален</span>
         </button>
         <button class="text-button card-tool" type="button" data-action="done" data-slot="done" hidden>
           <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>

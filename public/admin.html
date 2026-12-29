@@ -90,6 +90,10 @@
           <input type="radio" name="adminTab" value="reports">
           <span>Жалобы</span>
         </label>
+        <label class="segmented-option">
+          <input type="radio" name="adminTab" value="deleted">
+          <span>Удалённые</span>
+        </label>
       </div>
       <div class="admin-toolbar" id="admin-toolbar">
         <label class="search-field" for="admin-search">
@@ -100,6 +104,7 @@
       <div class="results-bar">
         <p class="results-info" id="admin-results-info" aria-live="polite" hidden></p>
         <div class="results-actions">
+          <button class="text-button" id="admin-stale-filter" type="button" aria-pressed="false">Давно не подтверждённые</button>
           <button class="text-button" id="admin-export" type="button">Выгрузить CSV</button>
           <button class="text-button" id="admin-refresh" type="button">Обновить</button>
         </div>
@@ -189,7 +194,7 @@
     </div>
     <div class="sheet-body">
       <p class="route-address" id="delete-address"></p>
-      <p class="hint">Адрес исчезнет с сайта для всех посетителей. Отменить удаление будет нельзя.</p>
+      <p class="hint" id="delete-hint">Адрес переместится в «Удалённые» и будет храниться там 30 дней — его можно восстановить.</p>
     </div>
     <div class="sheet-foot">
       <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>

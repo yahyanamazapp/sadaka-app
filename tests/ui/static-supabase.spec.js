@@ -68,6 +68,15 @@ function makeSupabaseMock(initialRows, options = {}) {
       if (hidden) row.hidden = true;
       return json(200, { ok: true, already: false, hidden, reports: count });
     }
+    if (pathname.endsWith('/rpc/confirm_address')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'confirm_address', body });
+      const row = rows.find((item) => item.id === body.p_address_id);
+      if (!row || row.hidden) return json(200, { ok: false, error: 'not_found' });
+      row.confirmed_at = new Date().toISOString();
+      row.help_done = false;
+      return json(200, { ok: true, confirmed_at: row.confirmed_at });
+    }
     if (request.method() === 'POST') {
       const body = JSON.parse(request.postData());
       posted.push(body);
@@ -381,6 +390,175 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     await expect(
       page.locator('#cards .card').getByRole('button', { name: 'Помощь оказана' }),
     ).toBeEnabled();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('поиск по всей Ингушетии, переход в город и ссылки на адрес', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = new Date().toISOString();
+    await mockSupabase(page, [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        city: 'Сунжа',
+        address: 'ул. Школьная, 3',
+        who: 'Семья в Сунже',
+        category: 'food',
+        description: 'Нужны продукты на неделю для семьи.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        confirmed_at: now,
+        created_at: now,
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        city: 'Назрань',
+        address: 'ул. Школьная, 9',
+        who: 'Семья в Назрани',
+        category: 'medicine',
+        description: 'Нужны лекарства на месяц по рецепту.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        confirmed_at: now,
+        created_at: now,
+      },
+    ]);
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.locator('#stat-total')).toHaveText('2');
+    await expect(page.locator('#mobile-city-name')).not.toHaveText('Поиск везде');
+
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Поиск везде');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    const cards = page.locator('#cards .card');
+    await expect(cards).toHaveCount(2);
+    await expect(
+      cards.filter({ hasText: 'Семья в Сунже' }).locator('[data-slot="city-name"]'),
+    ).toHaveText('Сунжа');
+    await expect(
+      cards.filter({ hasText: 'Семья в Назрани' }).locator('[data-slot="city-name"]'),
+    ).toHaveText('Назрань');
+
+    await page.locator('#address-search').fill('Школьная');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    await page.locator('#category-filters').getByRole('button', { name: 'Лекарства' }).click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 1');
+    await expect(page.locator('#cards .card')).toContainText('Семья в Назрани');
+    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
+    await page.locator('#address-search').fill('несуществующий');
+    await expect(page.locator('#empty-title')).toHaveText('Ничего не найдено');
+    await expect(page.locator('#empty-state')).toBeVisible();
+    await page.locator('#empty-action').click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+
+    const target = page.locator('#cards .card', { hasText: 'Семья в Сунже' });
+    await target.getByRole('button', { name: 'Перейти в город' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toHaveClass(/card--new/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get('city')).toBe('Сунжа');
+    expect(url.searchParams.get('address')).toBe('11111111-1111-4111-8111-111111111111');
+
+    await page.goto(
+      `/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}&address=11111111-1111-4111-8111-111111111111`,
+    );
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#cards .card')).toHaveClass(/card--new/);
+
+    await page.goto(
+      `/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}&address=00000000-0000-0000-0000-000000000000`,
+    );
+    await expect(page.locator('#toast')).toContainText('Адрес не найден');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('подтверждение актуальности адреса', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = Date.now();
+    const fresh = new Date(now - 2 * 86400000).toISOString();
+    const old = new Date(now - 45 * 86400000).toISOString();
+    const { rpcCalls } = await mockSupabase(page, [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        city: 'Сунжа',
+        address: 'ул. Свежая, 1',
+        who: 'Свежий адрес',
+        category: 'food',
+        description: 'Нужны продукты на неделю для семьи.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        confirmed_at: null,
+        created_at: fresh,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        city: 'Назрань',
+        address: 'ул. Старая, 2',
+        who: 'Старый адрес',
+        category: 'food',
+        description: 'Нужны продукты на неделю для семьи.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        confirmed_at: null,
+        created_at: old,
+      },
+    ]);
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.locator('#stat-total')).toHaveText('2');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    const staleCard = page.locator('#cards .card');
+    await expect(staleCard).toContainText('Старый адрес');
+    await expect(staleCard.locator('[data-slot="stale-badge"]')).toBeVisible();
+    await expect(staleCard.locator('[data-slot="stale-badge"]')).toHaveText('Давно не подтверждался');
+
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await cityDialog.locator('#city-search-sheet').fill('сунжа');
+    await cityDialog.locator('.city-row').click();
+    await expect(cityDialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+
+    const card = page.locator('#cards .card');
+    await expect(card).toContainText('Свежий адрес');
+    await expect(card.locator('[data-slot="stale-badge"]')).toBeHidden();
+    await card.getByRole('button', { name: 'Адрес актуален' }).click();
+    await expect(page.locator('#toast')).toHaveText('Спасибо! Адрес подтверждён');
+    await expect(page.locator('#cards .card [data-slot="confirmed"]')).toHaveText(
+      'Подтверждён сегодня',
+    );
+    await expect(page.locator('#cards .card [data-slot="confirmed-row"]')).toBeVisible();
+    const confirmCall = rpcCalls.find((call) => call.name === 'confirm_address');
+    expect(confirmCall.body.p_address_id).toBe('11111111-1111-4111-8111-111111111111');
+    expect(confirmCall.body.p_device_id.length).toBeGreaterThanOrEqual(8);
+
+    // Подтверждение возвращает адрес из блока «Помощь оказана» в основной список
+    const freshCard = page.locator('#cards .card');
+    await freshCard.getByRole('button', { name: 'Помощь оказана' }).click();
+    await expect(page.locator('#done-block')).toBeVisible();
+    await page.locator('#done-block').getByRole('button', { name: 'Адрес актуален' }).click();
+    await expect(page.locator('#toast')).toHaveText('Спасибо! Адрес подтверждён');
+    await expect(page.locator('#done-block')).toHaveCount(0);
+    await expect(page.locator('#cards .card')).not.toHaveClass(/card--done/);
 
     expect(errors).toEqual([]);
   });

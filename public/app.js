@@ -31,6 +31,14 @@ const THEME_COLORS = Object.freeze({
   dark: '#0c0c0b',
 });
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STALE_AFTER_MS = 30 * DAY_MS;
+const CONFIRM_DATE_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
 // На GitHub Pages сайт работает без Node-сервера: данные читаются из
 // статических JSON-файлов, а новые адреса сохраняются в общей базе Supabase,
 // если при сборке передан адрес и публичный ключ проекта. Без них — на устройстве.
@@ -87,10 +95,15 @@ const state = {
   city: null,
   query: '',
   category: 'all',
+  searchScope: 'city',
   hiddenDemos: new Set(),
   favorites: [],
   doneOpen: false,
   reportTarget: null,
+  duplicateTarget: null,
+  duplicateBypass: false,
+  pendingHighlight: null,
+  initialCity: null,
   cityQuerySide: '',
   cityQuerySheet: '',
   newId: null,
@@ -152,6 +165,7 @@ function normalizeAddress(raw) {
     isDemo: Boolean(raw.isDemo),
     helpDone: Boolean(raw.helpDone),
     hidden: Boolean(raw.hidden),
+    confirmedAt: typeof raw.confirmedAt === 'string' ? raw.confirmedAt : '',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
   };
 }
@@ -440,6 +454,259 @@ async function callSupabaseRpc(name, body) {
   return response.json();
 }
 
+function isStaleAddress(item) {
+  const reference = item.confirmedAt || item.createdAt;
+  if (!reference) return false;
+  const time = new Date(reference).getTime();
+  if (Number.isNaN(time)) return false;
+  return Date.now() - time > STALE_AFTER_MS;
+}
+
+function formatConfirmedText(item) {
+  if (!item.confirmedAt) return '';
+  const date = new Date(item.confirmedAt);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  return sameDay ? 'Подтверждён сегодня' : `Подтверждён ${CONFIRM_DATE_FORMATTER.format(date)}`;
+}
+
+/* ---------- Адрес в адресной строке ---------- */
+
+function currentUrl() {
+  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+}
+
+function updateUrl({ city = '', address = '', push = false }) {
+  const params = new URLSearchParams(window.location.search);
+  if (city) params.set('city', city);
+  else params.delete('city');
+  if (address) params.set('address', address);
+  else params.delete('address');
+  const query = params.toString();
+  const url = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+  if (url === currentUrl()) return;
+  try {
+    if (push) window.history.pushState({ sadaka: true }, '', url);
+    else window.history.replaceState({ sadaka: true }, '', url);
+  } catch {
+    // history может быть недоступен — адрес просто не обновится
+  }
+}
+
+function applyUrlOnLoad() {
+  if (!state.addresses) return;
+  const params = new URLSearchParams(window.location.search);
+  const cityParam = (params.get('city') || '').trim();
+  const addressParam = (params.get('address') || '').trim();
+  if (!cityParam && !addressParam) {
+    if (!state.initialCity && state.city) state.initialCity = state.city;
+    return;
+  }
+
+  let targetCity = '';
+  let targetAddress = null;
+  if (addressParam) {
+    targetAddress =
+      state.addresses.find((item) => item.id === addressParam && !item.hidden) || null;
+    if (targetAddress) targetCity = targetAddress.city;
+    else showToast('Адрес не найден — возможно, он уже удалён');
+  }
+  if (!targetCity && cityParam) targetCity = canonicalCityName(cityParam);
+  if (!targetCity) return;
+
+  state.city = targetCity;
+  if (targetAddress) {
+    state.query = '';
+    state.category = 'all';
+    state.searchScope = 'city';
+    state.newId = targetAddress.id;
+    els.addressSearch.value = '';
+    syncCategoryChips();
+    syncSearchScope();
+    state.pendingHighlight = targetAddress.id;
+  }
+}
+
+function schedulePendingHighlight() {
+  if (!state.pendingHighlight) return;
+  const id = state.pendingHighlight;
+  state.pendingHighlight = null;
+  window.setTimeout(() => highlightAndScroll(id), 160);
+}
+
+function handlePopState() {
+  const params = new URLSearchParams(window.location.search);
+  const cityParam = (params.get('city') || '').trim();
+  const addressParam = (params.get('address') || '').trim();
+
+  let targetCity = '';
+  let targetAddress = null;
+  if (addressParam) {
+    targetAddress =
+      (state.addresses || []).find((item) => item.id === addressParam && !item.hidden) || null;
+    if (targetAddress) targetCity = targetAddress.city;
+  }
+  if (!targetCity && cityParam) targetCity = canonicalCityName(cityParam);
+  if (!targetCity) targetCity = state.initialCity || readSavedCity() || state.city || '';
+
+  if (targetCity) state.city = targetCity;
+  state.query = '';
+  state.category = 'all';
+  state.searchScope = 'city';
+  state.newId = targetAddress ? targetAddress.id : null;
+  state.doneOpen = false;
+  els.addressSearch.value = '';
+  if (state.city) saveCity(state.city);
+  syncCategoryChips();
+  syncSearchScope();
+  render();
+  if (targetAddress) highlightAndScroll(targetAddress.id);
+  if (addressParam && !targetAddress) {
+    showToast('Адрес не найден — возможно, он уже удалён');
+  }
+}
+
+/* ---------- Поиск по всей Ингушетии ---------- */
+
+function syncSearchScope() {
+  els.searchScope.querySelectorAll('input[name="searchScope"]').forEach((input) => {
+    input.checked = input.value === state.searchScope;
+  });
+}
+
+function addressMatches(item, q) {
+  const neededOnly = state.category === 'needed';
+  if (neededOnly) return !item.helpDone && matchesAddressSearch(item, q);
+  if (state.category !== 'all' && item.category !== state.category) return false;
+  return matchesAddressSearch(item, q);
+}
+
+function visibleAllAddresses() {
+  return (state.addresses || []).filter(
+    (item) => !item.hidden && !(item.isDemo && state.hiddenDemos.has(item.id)),
+  );
+}
+
+function renderGlobalResults() {
+  const q = state.query.trim().toLocaleLowerCase('ru-RU');
+  const neededOnly = state.category === 'needed';
+  const available = visibleAllAddresses();
+  const matched = available
+    .filter((item) => addressMatches(item, q))
+    .sort(
+      (a, b) =>
+        a.city.localeCompare(b.city, 'ru') ||
+        String(b.createdAt).localeCompare(String(a.createdAt)),
+    );
+  const active = matched.filter((item) => !item.helpDone);
+  const done = neededOnly ? [] : matched.filter((item) => item.helpDone);
+
+  els.demosHideAll.hidden = true;
+  els.demosShowHidden.hidden = true;
+  els.resultsInfo.hidden = false;
+  els.resultsInfo.textContent = `Найдено: ${matched.length}`;
+  els.cards.setAttribute('aria-busy', 'false');
+  els.cards.replaceChildren();
+
+  if (matched.length === 0) {
+    els.cards.hidden = true;
+    els.emptyState.hidden = false;
+    if (available.length === 0 && !q && state.category === 'all') {
+      els.emptyIconUse.setAttribute('href', '#i-pin');
+      els.emptyTitle.textContent = 'Пока нет адресов';
+      els.emptyText.textContent = 'Пока никто не добавил адрес. Вы можете сделать это первым.';
+      els.emptyAction.hidden = false;
+      els.emptyAction.textContent = 'Добавить адрес';
+      els.emptyAction.onclick = () => openAddDialog();
+    } else {
+      els.emptyIconUse.setAttribute('href', '#i-search');
+      els.emptyTitle.textContent = 'Ничего не найдено';
+      els.emptyText.textContent = 'Попробуйте изменить запрос или выбрать другой тип помощи.';
+      els.emptyAction.hidden = false;
+      els.emptyAction.textContent = 'Сбросить поиск и фильтр';
+      els.emptyAction.onclick = () => resetFilters();
+    }
+    return { total: matched.length };
+  }
+
+  els.emptyState.hidden = true;
+  els.cards.hidden = false;
+  const fragment = document.createDocumentFragment();
+  for (const item of active) fragment.appendChild(buildCard(item));
+  if (done.length > 0) fragment.appendChild(buildDoneBlock(done));
+  els.cards.appendChild(fragment);
+  return { total: matched.length };
+}
+
+function openAddressCard(item, { push = true } = {}) {
+  state.query = '';
+  state.category = 'all';
+  state.searchScope = 'city';
+  state.doneOpen = false;
+  state.newId = item.id;
+  els.addressSearch.value = '';
+  syncCategoryChips();
+  syncSearchScope();
+  const city = canonicalCityName(item.city);
+  state.city = city;
+  saveCity(city);
+  updateUrl({ city, address: item.id, push });
+  render();
+  const card = [...els.cards.querySelectorAll('.card')].find(
+    (node) => node.dataset.id === item.id,
+  );
+  if (card) highlightAndScroll(item.id);
+  else scrollToAddresses();
+}
+
+/* ---------- Дубли адресов ---------- */
+
+function normalizeAddressForCompare(value) {
+  return String(value || '')
+    .toLocaleLowerCase('ru-RU')
+    .replace(/ё/g, 'е')
+    .replace(/\bулица\b/g, 'ул')
+    .replace(/[.,;:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findDuplicateAddress(data) {
+  const cityKey = canonicalCityName(data.city).toLocaleLowerCase('ru-RU');
+  const addressKey = normalizeAddressForCompare(data.address);
+  if (!cityKey || !addressKey) return null;
+  return (
+    (state.addresses || []).find((item) => {
+      if (item.hidden) return false;
+      if (item.city.toLocaleLowerCase('ru-RU') !== cityKey) return false;
+      return normalizeAddressForCompare(item.address) === addressKey;
+    }) || null
+  );
+}
+
+function hideDuplicateNotice() {
+  els.duplicateNotice.hidden = true;
+  els.duplicateText.textContent = '';
+  state.duplicateTarget = null;
+  state.duplicateBypass = false;
+}
+
+function showDuplicateNotice(found) {
+  const label = CATEGORY_LABELS[found.category] || CATEGORY_LABELS.other;
+  els.duplicateText.textContent = `${found.city}, ${found.address} — ${found.who} (${label}). Откройте его или всё равно опубликуйте новый адрес.`;
+  els.duplicateNotice.hidden = false;
+  state.duplicateTarget = found;
+  els.duplicateNotice.scrollIntoView({
+    behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+    block: 'nearest',
+  });
+  els.duplicateOpen.focus({ preventScroll: true });
+}
+
 /* ---------- Данные и города ---------- */
 
 function groupCities(addresses, settlements = state.settlements) {
@@ -525,6 +792,7 @@ function mapSupabaseAddress(row) {
     isDemo: Boolean(row.is_demo),
     helpDone: Boolean(row.help_done),
     hidden: Boolean(row.hidden),
+    confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
     createdAt: row.created_at,
   });
 }
@@ -614,7 +882,9 @@ async function loadAddresses() {
   if (STATIC_MODE) {
     await loadStaticData();
     state.loading = false;
+    applyUrlOnLoad();
     render();
+    schedulePendingHighlight();
     return;
   }
 
@@ -641,7 +911,9 @@ async function loadAddresses() {
     state.loadError = true;
   } finally {
     state.loading = false;
+    applyUrlOnLoad();
     render();
+    schedulePendingHighlight();
   }
 }
 
@@ -692,6 +964,19 @@ function render() {
       mobileMeta: 'Не удалось загрузить данные',
       ariaLabel: 'Не удалось загрузить данные. Попробуйте ещё раз',
     });
+    return;
+  }
+
+  if (state.searchScope === 'all') {
+    const result = renderGlobalResults();
+    setCityHeader({
+      title: 'Поиск по всей Ингушетии',
+      meta: countLabel(result.total),
+      mobileTitle: 'Поиск везде',
+      mobileMeta: `${countLabel(result.total)} · сменить город или село`,
+      ariaLabel: `Поиск по всей Ингушетии, ${countLabel(result.total)}. Изменить`,
+    });
+    els.addressSearchClear.hidden = els.addressSearch.value.length === 0;
     return;
   }
 
@@ -859,17 +1144,25 @@ function renderCityList(container, groups, query, sheet) {
   container.replaceChildren(fragment);
 }
 
-function selectCity(name) {
+function selectCity(name, { push = true } = {}) {
   const changed = state.city !== name;
+  const resetting =
+    changed ||
+    state.searchScope === 'all' ||
+    Boolean(state.query) ||
+    state.category !== 'all';
   state.city = name;
-  if (changed) {
+  if (changed) saveCity(name);
+  if (resetting) {
     state.query = '';
     state.category = 'all';
+    state.searchScope = 'city';
     state.newId = null;
     state.doneOpen = false;
     els.addressSearch.value = '';
-    saveCity(name);
     syncCategoryChips();
+    syncSearchScope();
+    updateUrl({ city: name, push });
     render();
   }
 }
@@ -1193,9 +1486,32 @@ function buildCard(item) {
   const shared = isSharedBackend();
   slot('done').hidden = !shared;
   slot('report').hidden = !shared;
+  slot('confirm').hidden = !shared;
   if (state.offline) {
     slot('done').disabled = true;
     slot('report').disabled = true;
+    slot('confirm').disabled = true;
+  }
+
+  if (shared) {
+    slot('stale-badge').hidden = !isStaleAddress(item);
+    const confirmedText = formatConfirmedText(item);
+    if (confirmedText) {
+      slot('confirmed-row').hidden = false;
+      slot('confirmed').textContent = confirmedText;
+    } else {
+      slot('confirmed-row').hidden = true;
+    }
+  } else {
+    slot('stale-badge').hidden = true;
+    slot('confirmed-row').hidden = true;
+  }
+
+  if (state.searchScope === 'all') {
+    slot('city-row').hidden = false;
+    slot('city-name').textContent = item.city;
+  } else {
+    slot('city-row').hidden = true;
   }
 
   const favoriteButton = slot('favorite');
@@ -1209,9 +1525,11 @@ function buildCard(item) {
   node.querySelector('[data-action="route"]').addEventListener('click', () => openRouteDialog(item));
   node.querySelector('[data-action="copy"]').addEventListener('click', () => handleCopy(item));
   node.querySelector('[data-action="share"]').addEventListener('click', () => handleShare(item));
+  node.querySelector('[data-action="go-city"]').addEventListener('click', () => openAddressCard(item));
   favoriteButton.addEventListener('click', () => toggleFavorite(item));
   slot('done').addEventListener('click', (event) => toggleHelpDone(item, event.currentTarget));
   slot('report').addEventListener('click', () => openReportDialog(item));
+  slot('confirm').addEventListener('click', (event) => confirmAddress(item, event.currentTarget));
   if (item.isDemo) {
     slot('hide').addEventListener('click', () => hideDemo(item.id));
   }
@@ -1272,8 +1590,14 @@ async function handleCopy(item) {
 
 /* ---------- Поделиться ---------- */
 
-function shareUrl() {
-  return `${window.location.origin}${window.location.pathname}`;
+function shareUrl(item) {
+  const params = new URLSearchParams();
+  if (item) {
+    params.set('city', item.city);
+    params.set('address', item.id);
+  }
+  const query = params.toString();
+  return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
 }
 
 function buildShareText(item) {
@@ -1286,7 +1610,7 @@ function buildShareText(item) {
 
 async function handleShare(item) {
   const text = buildShareText(item);
-  const url = shareUrl();
+  const url = shareUrl(item);
   if (typeof navigator.share === 'function') {
     try {
       await navigator.share({ title: 'Садака — помощь рядом', text, url });
@@ -1396,16 +1720,48 @@ function renderFavorites() {
 }
 
 function goToFavorite(item) {
-  selectCity(canonicalCityName(item.city));
-  state.query = '';
-  state.category = 'all';
-  els.addressSearch.value = '';
-  syncCategoryChips();
-  state.newId = item.id;
-  render();
-  const card = [...els.cards.querySelectorAll('.card')].find((node) => node.dataset.id === item.id);
-  if (card) highlightAndScroll(item.id);
-  else scrollToAddresses();
+  openAddressCard(item);
+}
+
+/* ---------- Актуальность адреса ---------- */
+
+async function confirmAddress(item, button) {
+  if (state.offline) {
+    showToast('Нет соединения — подтверждение недоступно.');
+    return;
+  }
+  if (!isSharedBackend() || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await callSupabaseRpc('confirm_address', {
+      p_address_id: item.id,
+      p_device_id: getDeviceId(),
+    });
+    if (result && result.ok === true) {
+      item.confirmedAt =
+        typeof result.confirmed_at === 'string' ? result.confirmed_at : new Date().toISOString();
+      item.helpDone = false;
+      render();
+      showToast('Спасибо! Адрес подтверждён');
+      return;
+    }
+    if (result && result.error === 'too_soon') {
+      button.disabled = false;
+      showToast('Вы уже подтверждали этот адрес сегодня');
+      return;
+    }
+    if (result && result.error === 'not_found') {
+      item.hidden = true;
+      render();
+      showToast('Адрес уже удалён или скрыт');
+      return;
+    }
+    throw new Error('Неожиданный ответ общей базы');
+  } catch (error) {
+    console.error('Не удалось подтвердить адрес:', error);
+    button.disabled = false;
+    showToast('Не удалось подтвердить адрес. Попробуйте ещё раз.');
+  }
 }
 
 /* ---------- Помощь оказана ---------- */
@@ -1793,6 +2149,7 @@ function openAddDialog({ newCity = '' } = {}) {
   els.addForm.reset();
   clearAllErrors();
   hideFormError();
+  hideDuplicateNotice();
   updateDescCounter();
   setSubmitting(false);
   populateCitySelect(groups);
@@ -1988,6 +2345,7 @@ function finishAddSuccess(address, toastMessage) {
   els.addressSearch.value = '';
   saveCity(address.city);
   syncCategoryChips();
+  updateUrl({ city: address.city, push: false });
 
   closeDialog(els.addDialog);
   render();
@@ -2100,6 +2458,15 @@ async function submitAddForm(event) {
     if (first) focusField(first);
     return;
   }
+
+  if (!state.duplicateBypass) {
+    const duplicate = findDuplicateAddress(data);
+    if (duplicate) {
+      showDuplicateNotice(duplicate);
+      return;
+    }
+  }
+  hideDuplicateNotice();
 
   if (STATIC_MODE) {
     await submitStaticAddress(data);
@@ -2215,6 +2582,26 @@ function bindEvents() {
   els.addOpen.addEventListener('click', () => openAddDialog());
   els.favoritesOpen.addEventListener('click', () => openFavorites());
   els.printOpen.addEventListener('click', () => handlePrint());
+  els.searchScope.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.name !== 'searchScope') return;
+    const scope = target.value === 'all' ? 'all' : 'city';
+    if (state.searchScope === scope) return;
+    state.searchScope = scope;
+    render();
+  });
+  window.addEventListener('popstate', handlePopState);
+  els.duplicateOpen.addEventListener('click', () => {
+    const target = state.duplicateTarget;
+    closeDialog(els.addDialog);
+    if (target) openAddressCard(target);
+  });
+  els.duplicateForce.addEventListener('click', () => {
+    els.duplicateNotice.hidden = true;
+    state.duplicateTarget = null;
+    state.duplicateBypass = true;
+    els.addForm.requestSubmit();
+  });
   els.reportForm.addEventListener('submit', submitReport);
   els.reportForm.addEventListener('change', () => {
     els.errReportReason.textContent = '';
@@ -2309,6 +2696,7 @@ function bindEvents() {
   const onFormChange = (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if (!els.duplicateNotice.hidden) hideDuplicateNotice();
     if (target.id === 'add-description') updateDescCounter();
     if (target.id === 'add-city-select' || target.id === 'add-city-new') clearFieldError('city');
     else if (target.name === 'category') clearFieldError('category');
@@ -2358,6 +2746,7 @@ function cacheElements() {
     'city-meta',
     'address-search',
     'address-search-clear',
+    'search-scope',
     'category-filters',
     'results-info',
     'demos-hide-all',
@@ -2395,6 +2784,10 @@ function cacheElements() {
     'add-dialog',
     'add-form',
     'form-error',
+    'duplicate-notice',
+    'duplicate-text',
+    'duplicate-open',
+    'duplicate-force',
     'city-existing-wrap',
     'city-new-wrap',
     'add-city-select',

@@ -41,11 +41,18 @@ const state = {
   reportsLoaded: false,
   reportsLoading: false,
   reportsError: false,
+  archive: null,
+  archiveLoaded: false,
+  archiveLoading: false,
+  archiveError: false,
+  onlyStale: false,
   tab: 'addresses',
   query: '',
   pendingDelete: null,
   editingItem: null,
 };
+
+const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 const els = {};
 
@@ -109,6 +116,14 @@ function formatShortDate(value) {
   return shortDateFormatter.format(date);
 }
 
+function isStaleAddress(item) {
+  const reference = item.confirmedAt || item.createdAt;
+  if (!reference) return false;
+  const time = new Date(reference).getTime();
+  if (Number.isNaN(time)) return false;
+  return Date.now() - time > STALE_AFTER_MS;
+}
+
 function mapRow(row) {
   if (!row || typeof row !== 'object' || typeof row.id !== 'string') return null;
   return {
@@ -122,7 +137,17 @@ function mapRow(row) {
     isDemo: Boolean(row.is_demo),
     helpDone: Boolean(row.help_done),
     hidden: Boolean(row.hidden),
+    confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : '',
     createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+  };
+}
+
+function mapArchiveRow(row) {
+  const base = mapReportRow(row);
+  if (!base) return null;
+  return {
+    ...base,
+    deletedAt: typeof row.deleted_at === 'string' ? row.deleted_at : '',
   };
 }
 
@@ -221,10 +246,17 @@ function resetTab() {
   state.reportsLoaded = false;
   state.reportsLoading = false;
   state.reportsError = false;
+  state.archive = null;
+  state.archiveLoaded = false;
+  state.archiveLoading = false;
+  state.archiveError = false;
+  state.onlyStale = false;
   const radio = els.tabs.querySelector('input[name="adminTab"][value="addresses"]');
   if (radio) radio.checked = true;
   els.toolbar.hidden = false;
   els.exportButton.hidden = false;
+  els.staleFilter.hidden = false;
+  els.staleFilter.setAttribute('aria-pressed', 'false');
   els.list.classList.remove('admin-list--reports');
   els.title.textContent = 'Адреса';
   els.resultsInfo.hidden = true;
@@ -248,6 +280,7 @@ function leavePanel(message) {
 
 function loadCurrent() {
   if (state.tab === 'reports') loadReports();
+  else if (state.tab === 'deleted') loadArchive();
   else loadAddresses();
 }
 
@@ -309,19 +342,55 @@ async function loadReports() {
   }
 }
 
+async function loadArchive() {
+  state.archiveLoading = true;
+  state.archiveError = false;
+  els.summary.textContent = 'Загрузка…';
+  els.list.replaceChildren();
+  els.list.hidden = false;
+  els.empty.hidden = true;
+  els.emptyAction.hidden = true;
+  els.resultsInfo.hidden = true;
+  try {
+    const result = await callRpc('admin_list_archive', { p_password: state.password });
+    if (result === null) {
+      state.archiveLoading = false;
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!Array.isArray(result)) throw new Error('Неожиданный ответ общей базы');
+    state.archive = result.map(mapArchiveRow).filter(Boolean);
+    state.archiveLoaded = true;
+    state.archiveError = false;
+    state.archiveLoading = false;
+    if (state.tab === 'deleted') renderPanel();
+  } catch (error) {
+    console.error('Не удалось загрузить удалённые адреса:', error);
+    state.archiveLoading = false;
+    state.archiveError = true;
+    if (state.tab === 'deleted') renderPanel();
+  }
+}
+
 function setTab(tab) {
-  if (tab !== 'addresses' && tab !== 'reports') return;
+  if (tab !== 'addresses' && tab !== 'reports' && tab !== 'deleted') return;
   state.tab = tab;
   const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
   if (radio) radio.checked = true;
-  const reportsTab = tab === 'reports';
-  els.toolbar.hidden = reportsTab;
-  els.exportButton.hidden = reportsTab;
-  els.list.classList.toggle('admin-list--reports', reportsTab);
-  els.title.textContent = reportsTab ? 'Жалобы' : 'Адреса';
+  const addressesTab = tab === 'addresses';
+  els.toolbar.hidden = !addressesTab;
+  els.exportButton.hidden = !addressesTab;
+  els.staleFilter.hidden = !addressesTab;
+  els.list.classList.toggle('admin-list--reports', !addressesTab);
+  els.title.textContent =
+    tab === 'reports' ? 'Жалобы' : tab === 'deleted' ? 'Удалённые' : 'Адреса';
   els.resultsInfo.hidden = true;
-  if (reportsTab && !state.reportsLoaded) {
+  if (tab === 'reports' && !state.reportsLoaded) {
     loadReports();
+    return;
+  }
+  if (tab === 'deleted' && !state.archiveLoaded) {
+    loadArchive();
     return;
   }
   renderPanel();
@@ -345,11 +414,15 @@ function matchesQuery(item, query) {
 function filteredAddresses() {
   const all = Array.isArray(state.addresses) ? state.addresses : [];
   const query = state.query.trim().toLocaleLowerCase('ru-RU');
-  return all.filter((item) => matchesQuery(item, query));
+  return all.filter((item) => {
+    if (state.onlyStale && !isStaleAddress(item)) return false;
+    return matchesQuery(item, query);
+  });
 }
 
 function renderPanel() {
   if (state.tab === 'reports') renderReports();
+  else if (state.tab === 'deleted') renderDeleted();
   else renderAddresses();
 }
 
@@ -357,6 +430,7 @@ function renderAddresses() {
   const all = Array.isArray(state.addresses) ? state.addresses : [];
   const query = state.query.trim().toLocaleLowerCase('ru-RU');
   const matching = filteredAddresses();
+  const filterActive = Boolean(query) || state.onlyStale;
 
   const cityCount = new Set(all.map((item) => item.city.toLocaleLowerCase('ru-RU'))).size;
   els.summary.textContent =
@@ -364,8 +438,8 @@ function renderAddresses() {
       ? 'Адресов пока нет'
       : `${countAddresses(all.length)} · ${cityCount} ${plural(cityCount, 'город или село', 'города или села', 'городов и сёл')}`;
 
-  els.resultsInfo.hidden = !query;
-  els.resultsInfo.textContent = query ? `Найдено: ${matching.length}` : '';
+  els.resultsInfo.hidden = !filterActive;
+  els.resultsInfo.textContent = filterActive ? `Найдено: ${matching.length}` : '';
 
   els.list.replaceChildren();
 
@@ -374,6 +448,9 @@ function renderAddresses() {
     if (all.length === 0) {
       els.emptyTitle.textContent = 'Адресов пока нет';
       els.emptyText.textContent = 'Когда на сайте появится первый адрес, он появится здесь.';
+    } else if (state.onlyStale && !query) {
+      els.emptyTitle.textContent = 'Давно не подтверждённых нет';
+      els.emptyText.textContent = 'Все адреса подтверждали за последние 30 дней.';
     } else {
       els.emptyTitle.textContent = 'Ничего не найдено';
       els.emptyText.textContent = 'Попробуйте изменить запрос.';
@@ -432,6 +509,51 @@ function renderReports() {
   els.list.appendChild(fragment);
 }
 
+function renderDeleted() {
+  if (state.archiveLoading) {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    return;
+  }
+
+  if (state.archiveError || !Array.isArray(state.archive)) {
+    els.summary.textContent = '';
+    els.list.replaceChildren();
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Не удалось загрузить удалённые адреса';
+    els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
+
+  const archive = state.archive;
+  els.summary.textContent =
+    archive.length === 0
+      ? 'Удалённых адресов нет'
+      : `${countAddresses(archive.length)} в корзине`;
+  els.list.replaceChildren();
+
+  if (archive.length === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Удалённых адресов нет';
+    els.emptyText.textContent =
+      'Удалённые адреса хранятся здесь 30 дней — их можно восстановить.';
+    els.emptyAction.hidden = true;
+    els.empty.hidden = false;
+    return;
+  }
+
+  els.empty.hidden = true;
+  els.list.hidden = false;
+  const fragment = document.createDocumentFragment();
+  for (const item of archive) fragment.appendChild(buildDeletedItem(item));
+  els.list.appendChild(fragment);
+}
+
 function makeButton(text, className, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -465,6 +587,12 @@ function appendFlags(container, item) {
     hidden.className = 'admin-flag';
     hidden.textContent = 'Скрыт до проверки';
     container.appendChild(hidden);
+  }
+  if (isStaleAddress(item)) {
+    const stale = document.createElement('span');
+    stale.className = 'admin-flag';
+    stale.textContent = 'Давно не подтверждался';
+    container.appendChild(stale);
   }
 }
 
@@ -504,6 +632,16 @@ function buildItem(item) {
     created.className = 'admin-date';
     created.textContent = `Добавлен: ${date}`;
     article.appendChild(created);
+  }
+
+  if (item.confirmedAt) {
+    const confirmedDate = formatDate(item.confirmedAt);
+    if (confirmedDate) {
+      const confirmed = document.createElement('p');
+      confirmed.className = 'admin-date';
+      confirmed.textContent = `Подтверждён: ${confirmedDate}`;
+      article.appendChild(confirmed);
+    }
   }
 
   const actions = document.createElement('div');
@@ -581,6 +719,87 @@ function buildReportItem(item) {
   article.appendChild(actions);
 
   return article;
+}
+
+function buildDeletedItem(item) {
+  const article = document.createElement('article');
+  article.className = 'admin-item admin-deleted-item';
+  article.dataset.id = item.id;
+
+  const title = document.createElement('h2');
+  title.className = 'admin-report-title';
+  title.textContent = `${item.address} · ${item.who}`;
+  article.appendChild(title);
+
+  const meta = document.createElement('p');
+  meta.className = 'admin-deleted-meta';
+  const deletedDate = formatDate(item.deletedAt);
+  const parts = [];
+  if (deletedDate) parts.push(`Удалён: ${deletedDate}`);
+  parts.push(item.city);
+  parts.push(`Жалоб: ${item.reports.length}`);
+  meta.textContent = parts.join(' · ');
+  article.appendChild(meta);
+
+  const actions = document.createElement('div');
+  actions.className = 'admin-item-actions';
+  actions.appendChild(
+    makeButton('Восстановить', 'button button--outline button--sm', () => restoreArchive(item)),
+  );
+  actions.appendChild(
+    makeButton(
+      'Удалить навсегда',
+      'button button--outline button--sm admin-delete',
+      () => askPurge(item),
+    ),
+  );
+  article.appendChild(actions);
+
+  return article;
+}
+
+async function restoreArchive(item) {
+  try {
+    const result = await callRpc('admin_restore_address', {
+      p_password: state.password,
+      p_address_id: item.id,
+    });
+    if (result !== true) {
+      const stillValid = await callRpc('admin_check_password', { p_password: state.password });
+      if (stillValid !== true) {
+        leavePanel('Сессия устарела — войдите заново.');
+        return;
+      }
+      showToast('Не удалось восстановить адрес. Попробуйте ещё раз.');
+      return;
+    }
+    state.archive = (state.archive || []).filter((row) => row.id !== item.id);
+    const restored = mapRow({
+      id: item.id,
+      city: item.city,
+      address: item.address,
+      who: item.who,
+      category: item.category,
+      description: item.description,
+      contact: item.contact,
+      is_demo: item.isDemo,
+      help_done: item.helpDone,
+      hidden: item.hidden,
+      confirmed_at: item.confirmedAt || null,
+      created_at: item.createdAt || new Date().toISOString(),
+    });
+    if (restored) {
+      state.addresses = [restored, ...state.addresses.filter((row) => row.id !== restored.id)].sort(
+        (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)),
+      );
+    }
+    state.reportsLoaded = false;
+    renderPanel();
+    showToast('Адрес восстановлен');
+  } catch (error) {
+    console.error('Не удалось восстановить адрес:', error);
+    showToast('Не удалось восстановить адрес. Попробуйте ещё раз.');
+  }
 }
 
 function syncHidden(id, hidden) {
@@ -796,19 +1015,36 @@ async function submitEdit(event) {
 
 /* ---------- Удаление ---------- */
 
-function askDelete(item) {
-  state.pendingDelete = item;
+function openDeleteDialog(item, kind) {
+  state.pendingDelete = { item, kind };
+  const isArchive = kind === 'archive';
+  els.deleteTitle.textContent = isArchive ? 'Удалить навсегда?' : 'Удалить адрес?';
   els.deleteAddress.textContent = `${item.city}, ${item.address} — ${item.who}`;
+  els.deleteConfirm.textContent = isArchive ? 'Удалить навсегда' : 'Удалить адрес';
+  els.deleteHint.textContent = isArchive
+    ? 'Адрес будет удалён из корзины навсегда. Восстановить его будет нельзя.'
+    : 'Адрес переместится в «Удалённые» и будет храниться там 30 дней — его можно восстановить.';
   openDialog(els.deleteDialog);
   els.deleteConfirm.focus({ preventScroll: true });
 }
 
+function askDelete(item) {
+  openDeleteDialog(item, 'address');
+}
+
+function askPurge(item) {
+  openDeleteDialog(item, 'archive');
+}
+
 async function confirmDelete() {
-  const item = state.pendingDelete;
-  if (!item) return;
-  setBusy(els.deleteConfirm, true, 'Удаляем…', 'Удалить адрес');
+  const pending = state.pendingDelete;
+  if (!pending) return;
+  const { item, kind } = pending;
+  const isArchive = kind === 'archive';
+  const idleLabel = isArchive ? 'Удалить навсегда' : 'Удалить адрес';
+  setBusy(els.deleteConfirm, true, 'Удаляем…', idleLabel);
   try {
-    const result = await callRpc('admin_delete_address', {
+    const result = await callRpc(isArchive ? 'admin_purge_address' : 'admin_delete_address', {
       p_password: state.password,
       p_address_id: item.id,
     });
@@ -819,20 +1055,28 @@ async function confirmDelete() {
         leavePanel('Сессия устарела — войдите заново.');
         return;
       }
+      showToast('Не удалось удалить адрес. Попробуйте ещё раз.');
+      return;
     }
-    state.addresses = state.addresses.filter((address) => address.id !== item.id);
-    if (Array.isArray(state.reports)) {
-      state.reports = state.reports.filter((report) => report.id !== item.id);
+    if (isArchive) {
+      state.archive = (state.archive || []).filter((row) => row.id !== item.id);
+      showToast('Адрес удалён навсегда');
+    } else {
+      state.addresses = state.addresses.filter((address) => address.id !== item.id);
+      if (Array.isArray(state.reports)) {
+        state.reports = state.reports.filter((report) => report.id !== item.id);
+      }
+      state.archiveLoaded = false;
+      showToast('Адрес удалён');
     }
     state.pendingDelete = null;
     closeDialog(els.deleteDialog);
     renderPanel();
-    showToast('Адрес удалён');
   } catch (error) {
     console.error('Не удалось удалить адрес:', error);
     showToast('Не удалось удалить адрес. Попробуйте ещё раз.');
   } finally {
-    setBusy(els.deleteConfirm, false, 'Удаляем…', 'Удалить адрес');
+    setBusy(els.deleteConfirm, false, 'Удаляем…', idleLabel);
   }
 }
 
@@ -933,6 +1177,11 @@ function bindEvents() {
   els.refresh.addEventListener('click', () => loadCurrent());
   els.emptyAction.addEventListener('click', () => loadCurrent());
   els.exportButton.addEventListener('click', () => exportCsv());
+  els.staleFilter.addEventListener('click', () => {
+    state.onlyStale = !state.onlyStale;
+    els.staleFilter.setAttribute('aria-pressed', state.onlyStale ? 'true' : 'false');
+    renderPanel();
+  });
   els.deleteConfirm.addEventListener('click', confirmDelete);
 
   els.tabs.addEventListener('change', (event) => {
@@ -1005,6 +1254,7 @@ function cacheElements() {
   els.search = byId('admin-search');
   els.resultsInfo = byId('admin-results-info');
   els.exportButton = byId('admin-export');
+  els.staleFilter = byId('admin-stale-filter');
   els.refresh = byId('admin-refresh');
   els.list = byId('admin-list');
   els.empty = byId('admin-empty');
@@ -1023,7 +1273,9 @@ function cacheElements() {
   els.editError = byId('edit-error');
   els.editSave = byId('edit-save');
   els.deleteDialog = byId('delete-dialog');
+  els.deleteTitle = byId('delete-dialog-title');
   els.deleteAddress = byId('delete-address');
+  els.deleteHint = byId('delete-hint');
   els.deleteConfirm = byId('delete-confirm');
   els.toast = byId('toast');
 }

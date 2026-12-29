@@ -2632,6 +2632,92 @@ dialog.sheet::backdrop {
   }
 }
 
+/* Поиск по всей Ингушетии, дубли, подтверждение актуальности */
+
+.search-scope {
+  margin: 0;
+}
+
+.duplicate-notice {
+  align-items: flex-start;
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.duplicate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.duplicate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.card-city {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.card-city-go {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.card-confirmed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.card-confirmed .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.badge-stale {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+
+.results-actions .text-button[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.admin-deleted-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* Анимации */
 
 @keyframes sheet-up {

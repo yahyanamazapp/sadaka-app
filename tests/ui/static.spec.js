@@ -4,6 +4,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
+async function addAddressViaForm(
+  page,
+  {
+    city,
+    address,
+    who = 'Семья с детьми',
+    category = 'Продукты',
+    description = 'Нужны продукты для семьи на неделю.',
+    contact = '',
+  },
+) {
+  await page.locator('#add-open').click();
+  const dialog = page.locator('#add-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
+  await dialog.locator('#add-city-new').fill(city);
+  await dialog.locator('#add-address').fill(address);
+  await dialog.locator('#add-who').fill(who);
+  await dialog.locator('label.choice', { hasText: category }).click();
+  await dialog.locator('#add-description').fill(description);
+  if (contact) await dialog.locator('#add-contact').fill(contact);
+  await dialog.locator('label.checkbox').click();
+  await dialog.locator('#add-submit').click();
+}
+
 test.describe('Садака — версия для GitHub Pages без общей базы', () => {
   test('без демо-адресов: пустой старт, добавление, избранное, «Поделиться» и печать', async ({ page, context }, testInfo) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -279,6 +304,160 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(page.locator('#add-open')).toBeDisabled();
     await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
     await context.setOffline(false);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('поиск по всей Ингушетии, ссылки на город и адрес, кнопки назад и вперёд', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/sadaka-app/?static=1');
+    const initialCity = (await page.locator('#mobile-city-name').textContent()).trim();
+
+    // Выбор города обновляет ссылку, а кнопки браузера переключают города
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await cityDialog.locator('#city-search-sheet').fill('назрань');
+    await cityDialog.locator('.city-row').click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    expect(page.url()).toContain(`city=${encodeURIComponent('Назрань')}`);
+    await page.goBack();
+    await expect(page.locator('#mobile-city-name')).toHaveText(initialCity);
+    await page.goForward();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+
+    // Ссылка на город сразу открывает нужный город
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Экажево')}`);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Экажево');
+
+    await addAddressViaForm(page, {
+      city: 'Экажево',
+      address: 'ул. Школьная, 3',
+      who: 'Семья в Экажево',
+    });
+    await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+    await addAddressViaForm(page, {
+      city: 'Назрань',
+      address: 'ул. Школьная, 9',
+      who: 'Семья в Назрани',
+      category: 'Лекарства',
+    });
+    await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+
+    // Режим «Везде» ищет по всем городам и сёлам
+    await page.locator('#search-scope label.segmented-option', { hasText: 'Везде' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Поиск везде');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    await page.locator('#address-search').fill('Школьная');
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+    const cards = page.locator('#cards .card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.filter({ hasText: 'Семья в Экажево' })).toContainText('Экажево');
+    await expect(cards.filter({ hasText: 'Семья в Назрани' })).toContainText('Назрань');
+
+    await page.locator('#category-filters').getByRole('button', { name: 'Лекарства' }).click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 1');
+    await expect(page.locator('#cards .card')).toContainText('Семья в Назрани');
+    await page.locator('#category-filters').getByRole('button', { name: 'Все' }).click();
+
+    await page.locator('#address-search').fill('нет такого адреса');
+    await expect(page.locator('#empty-title')).toHaveText('Ничего не найдено');
+    await expect(page.locator('#empty-action')).toHaveText('Сбросить поиск и фильтр');
+    await page.locator('#empty-action').click();
+    await expect(page.locator('#results-info')).toHaveText('Найдено: 2');
+
+    // «Перейти в город» открывает город, подсвечивает карточку и обновляет ссылку
+    const target = page.locator('#cards .card', { hasText: 'Семья в Назрани' });
+    await target.getByRole('button', { name: 'Перейти в город' }).click();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toHaveClass(/card--new/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get('city')).toBe('Назрань');
+    const addressId = url.searchParams.get('address');
+    expect(addressId).toBeTruthy();
+
+    // Ссылка на адрес открывает нужный город и подсвеченную карточку
+    await page.goto(
+      `/sadaka-app/?static=1&city=${encodeURIComponent('Назрань')}&address=${encodeURIComponent(addressId)}`,
+    );
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toHaveClass(/card--new/);
+
+    // Ссылка на удалённый или несуществующий адрес показывает сообщение
+    await page.goto(
+      `/sadaka-app/?static=1&city=${encodeURIComponent('Назрань')}&address=missing-address-id`,
+    );
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#toast')).toContainText('Адрес не найден');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('предупреждение о дубле адреса при добавлении', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/sadaka-app/?static=1');
+    await addAddressViaForm(page, {
+      city: 'Назрань',
+      address: 'ул. Школьная, 3',
+      who: 'Первый адрес',
+    });
+    await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+    await expect(page.locator('#stat-total')).toHaveText('1');
+
+    await page.locator('#add-open').click();
+    const dialog = page.locator('#add-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
+    await dialog.locator('#add-city-new').fill('назрань');
+    await dialog.locator('#add-address').fill('улица школьная, 3');
+    await dialog.locator('#add-who').fill('Второй человек');
+    await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
+    await dialog.locator('#add-description').fill('Нужны продукты для другой семьи на неделю.');
+    await dialog.locator('label.checkbox').click();
+    await dialog.locator('#add-submit').click();
+
+    const notice = dialog.locator('#duplicate-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('Похоже, такой адрес уже есть');
+    await expect(notice).toContainText('Назрань, ул. Школьная, 3 — Первый адрес');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#stat-total')).toHaveText('1');
+
+    // «Открыть этот адрес» закрывает форму и переходит к найденной карточке
+    await notice.getByRole('button', { name: 'Открыть этот адрес' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+    await expect(page.locator('#cards .card')).toContainText('ул. Школьная, 3');
+
+    // «Всё равно опубликовать» добавляет адрес
+    await page.locator('#add-open').click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('label.segmented-option', { hasText: 'Другой' }).click();
+    await dialog.locator('#add-city-new').fill('Назрань');
+    await dialog.locator('#add-address').fill('ул. Школьная, 3');
+    await dialog.locator('#add-who').fill('Второй человек');
+    await dialog.locator('label.choice', { hasText: 'Продукты' }).click();
+    await dialog.locator('#add-description').fill('Нужны продукты для другой семьи на неделю.');
+    await dialog.locator('label.checkbox').click();
+    await dialog.locator('#add-submit').click();
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Всё равно опубликовать' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Адрес сохранён на этом устройстве');
+    await expect(page.locator('#stat-total')).toHaveText('2');
+    await expect(page.locator('#cards .card')).toHaveCount(2);
 
     expect(errors).toEqual([]);
   });
