@@ -1298,55 +1298,128 @@ async function loadStaticData() {
   }
 }
 
-async function loadAddresses() {
-  state.loading = true;
+async function loadAddresses({ preserveView = false, keepOnError = false } = {}) {
+  const previous = keepOnError
+    ? {
+        addresses: state.addresses,
+        settlements: state.settlements,
+        storage: state.storage,
+        staticBackend: state.staticBackend,
+      }
+    : null;
+  const showLoading = !preserveView || !state.addresses;
+  state.loading = showLoading;
   state.loadError = false;
-  state.addresses = null;
-  render();
+  if (showLoading) state.addresses = null;
+  if (showLoading) render();
 
   if (STATIC_MODE) {
     await loadStaticData();
-    state.loading = false;
-    applyUrlOnLoad();
-    render();
-    rememberInitialCity();
-    schedulePendingHighlight();
-    return;
+  } else {
+    try {
+      const response = await fetch('/api/addresses', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!data || !Array.isArray(data.addresses)) throw new Error('Неожиданный ответ сервера');
+      state.addresses = data.addresses.map(normalizeAddress).filter(Boolean);
+      state.settlements = normalizeSettlements(data.settlements);
+      state.storage =
+        data.storage && typeof data.storage === 'object'
+          ? { mode: data.storage.mode, persistent: Boolean(data.storage.persistent) }
+          : { mode: 'unknown', persistent: false };
+      state.loadError = false;
+    } catch (error) {
+      console.error('Не удалось загрузить адреса:', error);
+      state.addresses = null;
+      state.settlements = [];
+      state.storage = null;
+      state.loadError = true;
+    }
   }
 
-  try {
-    const response = await fetch('/api/addresses', {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    if (!data || !Array.isArray(data.addresses)) throw new Error('Неожиданный ответ сервера');
-    state.addresses = data.addresses.map(normalizeAddress).filter(Boolean);
-    state.settlements = normalizeSettlements(data.settlements);
-    state.storage =
-      data.storage && typeof data.storage === 'object'
-        ? { mode: data.storage.mode, persistent: Boolean(data.storage.persistent) }
-        : { mode: 'unknown', persistent: false };
+  state.loading = false;
+  if (state.loadError && previous && previous.addresses) {
+    state.addresses = previous.addresses;
+    state.settlements = previous.settlements;
+    state.storage = previous.storage;
+    state.staticBackend = previous.staticBackend;
     state.loadError = false;
-  } catch (error) {
-    console.error('Не удалось загрузить адреса:', error);
-    state.addresses = null;
-    state.settlements = [];
-    state.storage = null;
-    state.loadError = true;
-  } finally {
-    state.loading = false;
-    applyUrlOnLoad();
     render();
-    rememberInitialCity();
-    schedulePendingHighlight();
+    return false;
   }
+  if (!preserveView) applyUrlOnLoad();
+  applyPendingStartupView();
+  render();
+  rememberInitialCity();
+  schedulePendingHighlight();
+  return !state.loadError;
 }
 
 /* ---------- Обновление данных ---------- */
 
+const PENDING_VIEW_KEY = 'sadaka.pendingView.v1';
+const AUTO_REFRESH_COOLDOWN_MS = 15000;
+
 let refreshInProgress = false;
+let lastAutoRefreshAt = 0;
+let pendingStartupView = null;
+
+function saveViewForReload() {
+  try {
+    window.sessionStorage.setItem(
+      PENDING_VIEW_KEY,
+      JSON.stringify({
+        city: state.city || '',
+        query: state.query || '',
+        category: state.category || 'all',
+        notesOnly: Boolean(state.notesOnly),
+        searchScope: state.searchScope === 'all' ? 'all' : 'city',
+      }),
+    );
+  } catch {
+    // sessionStorage может быть недоступен — просто перезагрузим страницу
+  }
+}
+
+function readPendingView() {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_VIEW_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(PENDING_VIEW_KEY);
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyPendingStartupView() {
+  if (!pendingStartupView) return;
+  const view = pendingStartupView;
+  pendingStartupView = null;
+  if (!state.addresses) return;
+  if (typeof view.city === 'string' && view.city) state.city = view.city;
+  if (typeof view.query === 'string') {
+    state.query = view.query;
+    els.addressSearch.value = state.query;
+  }
+  if (
+    view.category === 'all' ||
+    view.category === 'needed' ||
+    view.category === 'urgent' ||
+    CATEGORY_LABELS[view.category]
+  ) {
+    state.category = view.category;
+  }
+  state.notesOnly = Boolean(view.notesOnly);
+  state.searchScope = view.searchScope === 'all' ? 'all' : 'city';
+  syncCategoryChips();
+  syncSearchScope();
+  renderAddressSearchControls();
+}
 
 async function checkServiceWorkerUpdate() {
   if (!STATIC_MODE || !('serviceWorker' in navigator)) return false;
@@ -1360,31 +1433,52 @@ async function checkServiceWorkerUpdate() {
   }
 }
 
-async function handleRefresh() {
-  if (refreshInProgress || state.loading) return;
+async function refreshSite({ manual = false, force = false } = {}) {
+  if (refreshInProgress || state.loading) return false;
   if (!navigator.onLine || state.offline) {
-    showToast('Нет соединения — показаны сохранённые данные');
-    return;
+    if (manual) showToast('Нет соединения — показаны сохранённые данные');
+    return false;
+  }
+  if (!manual) {
+    if (document.visibilityState === 'hidden') return false;
+    if (document.querySelector('dialog[open]')) return false;
+    const now = Date.now();
+    if (!force && now - lastAutoRefreshAt < AUTO_REFRESH_COOLDOWN_MS) return false;
+    lastAutoRefreshAt = now;
   }
   refreshInProgress = true;
-  els.refreshOpen.disabled = true;
-  els.refreshOpen.classList.add('is-spinning');
+  if (manual) {
+    els.refreshOpen.disabled = true;
+    els.refreshOpen.classList.add('is-spinning');
+  }
   try {
-    await loadAddresses();
-    if (state.loadError) {
+    const ok = await loadAddresses({ preserveView: true, keepOnError: true });
+    if (!ok) {
       showToast('Не удалось обновить данные. Попробуйте ещё раз.');
-      return;
+      return false;
     }
     if (await checkServiceWorkerUpdate()) {
+      saveViewForReload();
       window.location.reload();
-      return;
+      return true;
     }
-    showToast('Данные обновлены');
+    if (manual) showToast('Данные обновлены');
+    return true;
   } finally {
     refreshInProgress = false;
-    els.refreshOpen.disabled = false;
-    els.refreshOpen.classList.remove('is-spinning');
+    if (manual) {
+      els.refreshOpen.disabled = false;
+      els.refreshOpen.classList.remove('is-spinning');
+    }
   }
+}
+
+function handleRefresh() {
+  return refreshSite({ manual: true });
+}
+
+function handleAutoRefresh({ force = false } = {}) {
+  return refreshSite({ force });
 }
 
 /* ---------- Отрисовка ---------- */
@@ -4250,7 +4344,13 @@ function bindEvents() {
   window.addEventListener('online', () => {
     state.offline = false;
     renderOfflineState();
-    loadAddresses();
+    handleAutoRefresh({ force: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') handleAutoRefresh();
+  });
+  window.addEventListener('focus', () => {
+    handleAutoRefresh();
   });
   els.offlineRetry.addEventListener('click', () => {
     state.offline = !navigator.onLine;
@@ -4512,6 +4612,7 @@ function cacheElements() {
 
 function init() {
   cacheElements();
+  pendingStartupView = readPendingView();
   state.hiddenDemos = readHiddenDemos();
   state.favorites = readFavorites();
   state.notes = readNotes();

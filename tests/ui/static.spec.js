@@ -1986,4 +1986,161 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('автообновление при возврате и после связи сохраняет фильтры и не мешает форме', async ({ page }) => {
+    const errors = [];
+    let expectDataLoadError = false;
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      const text = message.text();
+      if (expectDataLoadError && text.includes('Не удалось загрузить данные GitHub Pages')) {
+        return;
+      }
+      errors.push(text);
+    });
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: new Date().toISOString(),
+    };
+    const addressA = {
+      ...base,
+      id: 'auto-refresh-a',
+      address: 'ул. Первая, 1',
+      who: 'Семья Ивановых',
+    };
+    const notes = {
+      'auto-refresh-a': 'Заметка A',
+      'auto-refresh-b': 'Заметка B',
+      'auto-refresh-c': 'Заметка C',
+    };
+    await page.addInitScript(
+      ({ rows, noteMap }) => {
+        if (!window.localStorage.getItem('sadaka.localAddresses.v1')) {
+          window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        }
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      { rows: [addressA], noteMap: notes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const noteFilter = page.locator('#note-filter');
+    const search = page.locator('#address-search');
+    const productsChip = page.locator('#category-filters').getByRole('button', { name: 'Продукты' });
+    await search.fill('Ивановых');
+    await productsChip.click();
+    await noteFilter.click();
+    await expect(page.locator('#cards .card')).toHaveCount(1);
+
+    const assertView = async (count) => {
+      await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+      await expect(search).toHaveValue('Ивановых');
+      await expect(productsChip).toHaveAttribute('aria-pressed', 'true');
+      await expect(noteFilter).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#cards .card')).toHaveCount(count);
+    };
+    await assertView(1);
+
+    await page.evaluate(() => {
+      window.__swUpdateCalls = 0;
+      Object.defineProperty(navigator.serviceWorker, 'getRegistration', {
+        configurable: true,
+        value: async () => ({
+          active: true,
+          installing: null,
+          waiting: null,
+          update: async () => {
+            window.__swUpdateCalls += 1;
+          },
+        }),
+      });
+    });
+
+    // Возврат на вкладку обновляет данные, но не сбрасывает город, поиск и фильтры
+    await page.evaluate((address) => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1'));
+      list.push(address);
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+    }, { ...base, id: 'auto-refresh-b', address: 'ул. Вторая, 2', who: 'Семья Ивановых 2' });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await assertView(2);
+    await page.waitForFunction(() => window.__swUpdateCalls >= 1);
+    await expect(page.locator('#refresh-open')).toBeVisible();
+
+    // Во время открытой формы автообновление не запускается
+    await page.locator('#add-open').click();
+    const addDialog = page.locator('#add-dialog');
+    await expect(addDialog).toBeVisible();
+    await page.evaluate((address) => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1'));
+      list.push(address);
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+    }, { ...base, id: 'auto-refresh-c', address: 'ул. Третья, 3', who: 'Семья Ивановых 3' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(200);
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+    await addDialog.locator('.sheet-head [data-close-dialog]').click();
+    await expect(addDialog).toBeHidden();
+    await expect(page.locator('#cards .card')).toHaveCount(2);
+
+    // После восстановления связи данные обновляются и фильтры сохраняются
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#cards .card')).toHaveCount(3);
+    await assertView(3);
+
+    // Новая версия сайта перезагружает страницу, сохраняя выбранные фильтры
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.serviceWorker, 'getRegistration', {
+        configurable: true,
+        value: async () => ({
+          active: true,
+          installing: {},
+          waiting: null,
+          update: async () => {},
+        }),
+      });
+    });
+    await Promise.all([
+      page.waitForEvent('framenavigated'),
+      page.evaluate(() => window.dispatchEvent(new Event('online'))),
+    ]);
+    await expect(page.locator('#cards .card')).toHaveCount(3);
+    await assertView(3);
+
+    // Ошибка загрузки показывает уведомление и оставляет старые данные
+    expectDataLoadError = true;
+    await page.evaluate(() => {
+      window.__originalFetch = window.fetch;
+      window.fetch = (input, init) => {
+        const url = typeof input === 'string' ? input : input && input.url ? input.url : '';
+        if (url.includes('data/addresses.json')) {
+          return Promise.resolve(
+            new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json' } }),
+          );
+        }
+        return window.__originalFetch(input, init);
+      };
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#toast')).toHaveText(
+      'Не удалось обновить данные. Попробуйте ещё раз.',
+    );
+    await assertView(3);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    expect(errors).toEqual([]);
+  });
 });
