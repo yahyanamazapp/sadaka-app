@@ -24,6 +24,11 @@ test.describe('Садака — десктоп', () => {
     await expect(page.locator('.mobile-city')).toBeHidden();
     await expect(page.locator('#stat-cities')).toHaveText('122');
     await expect(page.locator('#stat-total')).toHaveText('9');
+    await expect(page.locator('#hero-summary')).toBeVisible();
+    await expect(page.locator('#hero-summary')).toHaveAttribute('open', '');
+    await expect(page.locator('#summary-needed')).toHaveText('9');
+    await expect(page.locator('#summary-done')).toHaveText('0');
+    await expect(page.locator('#summary-cities')).toHaveText('7');
 
     const sidebar = page.locator('.cities-panel');
     await expect(sidebar).toBeVisible();
@@ -50,6 +55,10 @@ test.describe('Садака — десктоп', () => {
     await expect(baseCard).toContainText('Семья с детьми');
     await expect(baseCard).toContainText('Продукты');
     await expect(baseCard).toContainText('Пример');
+    await expect(baseCard.getByRole('button', { name: 'Поделиться' })).toBeVisible();
+    await expect(baseCard.getByRole('button', { name: 'В избранное' })).toBeVisible();
+    await expect(baseCard.locator('[data-slot="done"]')).toBeHidden();
+    await expect(baseCard.locator('[data-slot="report"]')).toBeHidden();
     await expect(baseCard.getByRole('link', { name: 'Позвонить' })).toHaveAttribute(
       'href',
       'tel:+79000000001',

@@ -30,6 +30,7 @@ const PUBLIC_FILES = [
   'favicon.svg',
   'mark.svg',
   'app-icon.svg',
+  'sw.js',
 ];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
@@ -43,6 +44,20 @@ fs.mkdirSync(path.join(outDir, 'data'), { recursive: true });
 for (const file of PUBLIC_FILES) {
   fs.copyFileSync(path.join(publicDir, file), path.join(outDir, file));
 }
+
+const buildId = crypto
+  .createHash('sha256')
+  .update(fs.readFileSync(path.join(outDir, 'app.js')))
+  .update(fs.readFileSync(path.join(outDir, 'styles.css')))
+  .update(fs.readFileSync(path.join(outDir, 'index.html')))
+  .digest('hex')
+  .slice(0, 10);
+const swPath = path.join(outDir, 'sw.js');
+fs.writeFileSync(
+  swPath,
+  fs.readFileSync(swPath, 'utf8').replace('__BUILD__', buildId),
+  'utf8',
+);
 
 fs.writeFileSync(path.join(outDir, 'data', 'addresses.json'), '[]\n', 'utf8');
 fs.writeFileSync(

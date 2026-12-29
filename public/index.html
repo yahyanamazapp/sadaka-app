@@ -164,6 +164,11 @@
     </div>
   </header>
 
+  <div class="offline-bar" id="offline-bar" role="status" hidden>
+    <span>Нет соединения — показаны сохранённые данные. Добавление адресов, жалобы и отметка помощи недоступны.</span>
+    <button class="text-button offline-retry" id="offline-retry" type="button">Повторить</button>
+  </div>
+
   <main id="main">
     <section class="hero container" id="top" aria-labelledby="hero-title">
       <div class="hero-copy">
@@ -181,6 +186,32 @@
           <dd id="stat-cities">—</dd>
         </div>
       </dl>
+    </section>
+
+    <section class="container summary-section" aria-label="Сводка помощи">
+      <details class="hero-summary" id="hero-summary" hidden>
+        <summary class="hero-summary-toggle">
+          <span class="hero-summary-title">Сводка помощи</span>
+          <span class="hero-summary-brief" id="hero-summary-brief"></span>
+        </summary>
+        <div class="hero-summary-body">
+          <dl class="hero-summary-stats">
+            <div>
+              <dt>Ждут помощи</dt>
+              <dd id="summary-needed">0</dd>
+            </div>
+            <div>
+              <dt>Помощь оказана</dt>
+              <dd id="summary-done">0</dd>
+            </div>
+            <div>
+              <dt>Городов и сёл с адресами</dt>
+              <dd id="summary-cities">0</dd>
+            </div>
+          </dl>
+          <ul class="hero-summary-categories" id="summary-categories"></ul>
+        </div>
+      </details>
     </section>
 
     <section class="directory container" aria-label="Адреса помощи">

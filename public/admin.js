@@ -6,6 +6,13 @@ const CATEGORY_LABELS = Object.freeze({
   other: 'Другое',
 });
 
+const REASON_LABELS = Object.freeze({
+  not_exists: 'Адрес не существует',
+  already_done: 'Помощь уже оказана',
+  spam: 'Спам или ошибка',
+  other: 'Другое',
+});
+
 const BACKEND = (() => {
   const config = window.SADAKA_BACKEND;
   if (
@@ -30,9 +37,14 @@ const PASSWORD_KEY = 'sadaka.admin.password';
 const state = {
   password: '',
   addresses: [],
+  reports: null,
+  reportsLoaded: false,
+  reportsLoading: false,
+  reportsError: false,
+  tab: 'addresses',
   query: '',
   pendingDelete: null,
-  loading: false,
+  editingItem: null,
 };
 
 const els = {};
@@ -40,6 +52,12 @@ const els = {};
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric',
   month: 'long',
+  year: 'numeric',
+});
+
+const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
   year: 'numeric',
 });
 
@@ -58,17 +76,6 @@ function plural(n, one, few, many) {
 
 function countAddresses(n) {
   return `${n} ${plural(n, 'адрес', 'адреса', 'адресов')}`;
-}
-
-function createIcon(href, className = 'icon icon--sm') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', href);
-  svg.appendChild(use);
-  return svg;
 }
 
 function readSession(key) {
@@ -95,6 +102,13 @@ function formatDate(value) {
   return dateFormatter.format(date);
 }
 
+function formatShortDate(value) {
+  if (typeof value !== 'string' || !value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return shortDateFormatter.format(date);
+}
+
 function mapRow(row) {
   if (!row || typeof row !== 'object' || typeof row.id !== 'string') return null;
   return {
@@ -110,6 +124,21 @@ function mapRow(row) {
     hidden: Boolean(row.hidden),
     createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
+}
+
+function mapReportRow(row) {
+  const base = mapRow(row);
+  if (!base) return null;
+  const reports = Array.isArray(row.reports)
+    ? row.reports
+        .filter((report) => report && typeof report === 'object')
+        .map((report) => ({
+          reason: REASON_LABELS[report.reason] ? report.reason : 'other',
+          comment: String(report.comment || '').trim(),
+          createdAt: typeof report.created_at === 'string' ? report.created_at : '',
+        }))
+    : [];
+  return { ...base, reports };
 }
 
 function headers(extra = {}) {
@@ -186,13 +215,30 @@ async function enterPanel() {
   await loadAddresses();
 }
 
+function resetTab() {
+  state.tab = 'addresses';
+  state.reports = null;
+  state.reportsLoaded = false;
+  state.reportsLoading = false;
+  state.reportsError = false;
+  const radio = els.tabs.querySelector('input[name="adminTab"][value="addresses"]');
+  if (radio) radio.checked = true;
+  els.toolbar.hidden = false;
+  els.exportButton.hidden = false;
+  els.list.classList.remove('admin-list--reports');
+  els.title.textContent = 'Адреса';
+  els.resultsInfo.hidden = true;
+}
+
 function leavePanel(message) {
   state.password = '';
   state.addresses = [];
-  state.pendingDelete = null;
   state.query = '';
+  state.pendingDelete = null;
+  state.editingItem = null;
   els.search.value = '';
   writeSession(PASSWORD_KEY, null);
+  resetTab();
   showView('login');
   els.loginForm.hidden = false;
   showLoginError('');
@@ -200,8 +246,13 @@ function leavePanel(message) {
   els.password.focus();
 }
 
+function loadCurrent() {
+  if (state.tab === 'reports') loadReports();
+  else loadAddresses();
+}
+
 async function loadAddresses() {
-  state.loading = true;
+  state.reportsLoaded = false;
   els.summary.textContent = 'Загрузка…';
   els.list.replaceChildren();
   els.list.hidden = false;
@@ -209,20 +260,71 @@ async function loadAddresses() {
   els.emptyAction.hidden = true;
   try {
     state.addresses = await fetchAddresses();
-    state.loading = false;
     renderPanel();
   } catch (error) {
     console.error('Не удалось загрузить адреса:', error);
-    state.loading = false;
     state.addresses = [];
+    if (state.tab === 'reports') {
+      loadReports();
+      return;
+    }
     els.summary.textContent = '';
     els.list.hidden = true;
     els.resultsInfo.hidden = true;
     els.emptyTitle.textContent = 'Не удалось загрузить адреса';
     els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
     els.emptyAction.hidden = false;
     els.empty.hidden = false;
   }
+}
+
+async function loadReports() {
+  state.reportsLoading = true;
+  state.reportsError = false;
+  els.summary.textContent = 'Загрузка…';
+  els.list.replaceChildren();
+  els.list.hidden = false;
+  els.empty.hidden = true;
+  els.emptyAction.hidden = true;
+  els.resultsInfo.hidden = true;
+  try {
+    const result = await callRpc('admin_list_reports', { p_password: state.password });
+    if (result === null) {
+      state.reportsLoading = false;
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!Array.isArray(result)) throw new Error('Неожиданный ответ общей базы');
+    state.reports = result.map(mapReportRow).filter(Boolean);
+    state.reportsLoaded = true;
+    state.reportsError = false;
+    state.reportsLoading = false;
+    if (state.tab === 'reports') renderPanel();
+  } catch (error) {
+    console.error('Не удалось загрузить жалобы:', error);
+    state.reportsLoading = false;
+    state.reportsError = true;
+    if (state.tab === 'reports') renderPanel();
+  }
+}
+
+function setTab(tab) {
+  if (tab !== 'addresses' && tab !== 'reports') return;
+  state.tab = tab;
+  const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
+  if (radio) radio.checked = true;
+  const reportsTab = tab === 'reports';
+  els.toolbar.hidden = reportsTab;
+  els.exportButton.hidden = reportsTab;
+  els.list.classList.toggle('admin-list--reports', reportsTab);
+  els.title.textContent = reportsTab ? 'Жалобы' : 'Адреса';
+  els.resultsInfo.hidden = true;
+  if (reportsTab && !state.reportsLoaded) {
+    loadReports();
+    return;
+  }
+  renderPanel();
 }
 
 function matchesQuery(item, query) {
@@ -240,10 +342,21 @@ function matchesQuery(item, query) {
   return haystack.includes(query);
 }
 
-function renderPanel() {
+function filteredAddresses() {
   const all = Array.isArray(state.addresses) ? state.addresses : [];
   const query = state.query.trim().toLocaleLowerCase('ru-RU');
-  const matching = all.filter((item) => matchesQuery(item, query));
+  return all.filter((item) => matchesQuery(item, query));
+}
+
+function renderPanel() {
+  if (state.tab === 'reports') renderReports();
+  else renderAddresses();
+}
+
+function renderAddresses() {
+  const all = Array.isArray(state.addresses) ? state.addresses : [];
+  const query = state.query.trim().toLocaleLowerCase('ru-RU');
+  const matching = filteredAddresses();
 
   const cityCount = new Set(all.map((item) => item.city.toLocaleLowerCase('ru-RU'))).size;
   els.summary.textContent =
@@ -261,12 +374,11 @@ function renderPanel() {
     if (all.length === 0) {
       els.emptyTitle.textContent = 'Адресов пока нет';
       els.emptyText.textContent = 'Когда на сайте появится первый адрес, он появится здесь.';
-      els.emptyAction.hidden = true;
     } else {
       els.emptyTitle.textContent = 'Ничего не найдено';
       els.emptyText.textContent = 'Попробуйте изменить запрос.';
-      els.emptyAction.hidden = true;
     }
+    els.emptyAction.hidden = true;
     els.empty.hidden = false;
     return;
   }
@@ -278,54 +390,98 @@ function renderPanel() {
   els.list.appendChild(fragment);
 }
 
-function buildItem(item) {
-  const article = document.createElement('article');
-  article.className = 'admin-item';
-  article.dataset.id = item.id;
+function renderReports() {
+  if (state.reportsLoading) {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    return;
+  }
 
-  const top = document.createElement('div');
-  top.className = 'admin-item-top';
+  if (state.reportsError || !Array.isArray(state.reports)) {
+    els.summary.textContent = '';
+    els.list.replaceChildren();
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Не удалось загрузить жалобы';
+    els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
 
-  const info = document.createElement('div');
-  const flags = document.createElement('div');
-  flags.className = 'admin-item-flags';
+  const reports = state.reports;
+  els.summary.textContent =
+    reports.length === 0 ? 'Нет адресов на проверке' : `${countAddresses(reports.length)} на проверке`;
+  els.list.replaceChildren();
 
+  if (reports.length === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Жалоб нет';
+    els.emptyText.textContent = 'Когда посетители пожалуются на адрес, он появится здесь.';
+    els.emptyAction.hidden = true;
+    els.empty.hidden = false;
+    return;
+  }
+
+  els.empty.hidden = true;
+  els.list.hidden = false;
+  const fragment = document.createDocumentFragment();
+  for (const item of reports) fragment.appendChild(buildReportItem(item));
+  els.list.appendChild(fragment);
+}
+
+function makeButton(text, className, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = text;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function appendFlags(container, item) {
   const category = document.createElement('span');
   category.className = 'badge-category';
   const categoryText = document.createElement('span');
   categoryText.textContent = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
   category.appendChild(categoryText);
-  flags.appendChild(category);
+  container.appendChild(category);
 
   const city = document.createElement('span');
   city.className = 'admin-flag';
   city.textContent = item.city;
-  flags.appendChild(city);
+  container.appendChild(city);
 
   if (item.helpDone) {
     const done = document.createElement('span');
     done.className = 'admin-flag';
     done.textContent = 'Помощь оказана';
-    flags.appendChild(done);
+    container.appendChild(done);
   }
   if (item.hidden) {
     const hidden = document.createElement('span');
     hidden.className = 'admin-flag';
     hidden.textContent = 'Скрыт до проверки';
-    flags.appendChild(hidden);
+    container.appendChild(hidden);
   }
+}
+
+function buildItem(item) {
+  const article = document.createElement('article');
+  article.className = 'admin-item';
+  article.dataset.id = item.id;
+
+  const info = document.createElement('div');
+  const flags = document.createElement('div');
+  flags.className = 'admin-item-flags';
+  appendFlags(flags, item);
+  info.appendChild(flags);
 
   const title = document.createElement('h2');
   title.textContent = item.who;
-  info.append(flags, title);
-
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'button button--outline button--sm admin-delete';
-  remove.textContent = 'Удалить';
-  remove.addEventListener('click', () => askDelete(item));
-
-  top.append(info, remove);
+  info.appendChild(title);
 
   const address = document.createElement('p');
   address.className = 'admin-item-address';
@@ -334,7 +490,7 @@ function buildItem(item) {
   const description = document.createElement('p');
   description.textContent = item.description;
 
-  article.append(top, address, description);
+  article.append(info, address, description);
 
   if (item.contact) {
     const contact = document.createElement('p');
@@ -350,8 +506,295 @@ function buildItem(item) {
     article.appendChild(created);
   }
 
+  const actions = document.createElement('div');
+  actions.className = 'admin-item-actions';
+  actions.appendChild(
+    makeButton('Изменить', 'button button--outline button--sm', () => openEditDialog(item)),
+  );
+  if (item.hidden) {
+    actions.appendChild(
+      makeButton('Вернуть в список', 'button button--outline button--sm', () => toggleHidden(item)),
+    );
+  }
+  actions.appendChild(
+    makeButton('Удалить', 'button button--outline button--sm admin-delete', () => askDelete(item)),
+  );
+  article.appendChild(actions);
+
   return article;
 }
+
+function buildReportItem(item) {
+  const article = document.createElement('article');
+  article.className = 'admin-item admin-report-item';
+  article.dataset.id = item.id;
+
+  const flags = document.createElement('div');
+  flags.className = 'admin-item-flags';
+  appendFlags(flags, item);
+  article.appendChild(flags);
+
+  const title = document.createElement('h2');
+  title.className = 'admin-report-title';
+  title.textContent = `${item.address} · ${item.who}`;
+  article.appendChild(title);
+
+  const counts = new Map();
+  for (const report of item.reports) {
+    counts.set(report.reason, (counts.get(report.reason) || 0) + 1);
+  }
+  const breakdown = [...counts.entries()]
+    .map(([reason, count]) => `${REASON_LABELS[reason] || REASON_LABELS.other} — ${count}`)
+    .join(' · ');
+  const pill = document.createElement('p');
+  pill.className = 'admin-report-pill';
+  pill.textContent = `Жалоб: ${item.reports.length}${breakdown ? ` · ${breakdown}` : ''}`;
+  article.appendChild(pill);
+
+  if (item.reports.length > 0) {
+    const list = document.createElement('ul');
+    list.className = 'admin-report-comments';
+    for (const report of item.reports) {
+      const li = document.createElement('li');
+      const text = report.comment
+        ? `«${report.comment}»`
+        : REASON_LABELS[report.reason] || 'Без комментария';
+      const date = formatDate(report.createdAt);
+      li.textContent = date ? `${text} — ${date}` : text;
+      list.appendChild(li);
+    }
+    article.appendChild(list);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'admin-item-actions';
+  actions.appendChild(
+    makeButton(
+      item.hidden ? 'Вернуть в список' : 'Скрыть адрес',
+      'button button--outline button--sm',
+      () => toggleHidden(item),
+    ),
+  );
+  actions.appendChild(
+    makeButton('Удалить', 'button button--outline button--sm admin-delete', () => askDelete(item)),
+  );
+  article.appendChild(actions);
+
+  return article;
+}
+
+function syncHidden(id, hidden) {
+  for (const list of [state.addresses, state.reports]) {
+    if (!Array.isArray(list)) continue;
+    const row = list.find((entry) => entry.id === id);
+    if (row) row.hidden = hidden;
+  }
+}
+
+async function toggleHidden(item) {
+  const next = !item.hidden;
+  try {
+    const result = await callRpc('admin_set_address_hidden', {
+      p_password: state.password,
+      p_address_id: item.id,
+      p_hidden: next,
+    });
+    if (result !== true) {
+      const stillValid = await callRpc('admin_check_password', { p_password: state.password });
+      if (stillValid !== true) {
+        leavePanel('Сессия устарела — войдите заново.');
+        return;
+      }
+      showToast('Не удалось изменить видимость адреса. Попробуйте ещё раз.');
+      return;
+    }
+    syncHidden(item.id, next);
+    renderPanel();
+    showToast(next ? 'Адрес скрыт до проверки' : 'Адрес возвращён в список');
+  } catch (error) {
+    console.error('Не удалось изменить видимость адреса:', error);
+    showToast('Не удалось изменить видимость адреса. Попробуйте ещё раз.');
+  }
+}
+
+/* ---------- Редактирование адреса ---------- */
+
+const EDIT_FIELDS = {
+  city: ['edit-city'],
+  address: ['edit-address'],
+  who: ['edit-who'],
+  category: [],
+  description: ['edit-description'],
+  contact: ['edit-contact'],
+};
+
+const EDIT_ORDER = ['city', 'address', 'who', 'category', 'description', 'contact'];
+
+function editErrorEl(field) {
+  return byId(`err-edit-${field}`);
+}
+
+function clearEditError(field) {
+  const errorEl = editErrorEl(field);
+  if (!errorEl) return;
+  errorEl.textContent = '';
+  errorEl.hidden = true;
+  const wrapper = errorEl.closest('.form-field');
+  if (wrapper) wrapper.classList.remove('has-error');
+  for (const id of EDIT_FIELDS[field] || []) {
+    byId(id)?.removeAttribute('aria-invalid');
+  }
+}
+
+function clearAllEditErrors() {
+  for (const field of EDIT_ORDER) clearEditError(field);
+}
+
+function setEditError(field, message) {
+  const errorEl = editErrorEl(field);
+  if (!errorEl) return;
+  errorEl.textContent = message;
+  errorEl.hidden = false;
+  const wrapper = errorEl.closest('.form-field');
+  if (wrapper) wrapper.classList.add('has-error');
+  for (const id of EDIT_FIELDS[field] || []) {
+    byId(id)?.setAttribute('aria-invalid', 'true');
+  }
+}
+
+function updateEditCounter() {
+  els.editDescCounter.textContent = `${els.editDescription.value.length} / 600`;
+}
+
+function openEditDialog(item) {
+  state.editingItem = item;
+  els.editForm.reset();
+  clearAllEditErrors();
+  els.editError.textContent = '';
+  els.editError.hidden = true;
+  els.editCity.value = item.city;
+  els.editAddress.value = item.address;
+  els.editWho.value = item.who;
+  els.editDescription.value = item.description;
+  els.editContact.value = item.contact;
+  const radio = els.editForm.querySelector(
+    `input[name="editCategory"][value="${item.category}"]`,
+  );
+  if (radio) radio.checked = true;
+  updateEditCounter();
+  openDialog(els.editDialog);
+  els.editCity.focus({ preventScroll: true });
+}
+
+function readEditForm() {
+  const checked = els.editForm.querySelector('input[name="editCategory"]:checked');
+  return {
+    city: els.editCity.value.trim(),
+    address: els.editAddress.value.trim(),
+    who: els.editWho.value.trim(),
+    category: checked ? checked.value : '',
+    description: els.editDescription.value.trim(),
+    contact: els.editContact.value.trim(),
+  };
+}
+
+function validateEdit(data) {
+  const errors = {};
+  if (!data.city) errors.city = 'Укажите город или село.';
+  else if (data.city.length < 2) errors.city = 'Название города или села слишком короткое.';
+  else if (data.city.length > 80) errors.city = 'Название слишком длинное (до 80 символов).';
+
+  if (!data.address) errors.address = 'Укажите улицу и дом.';
+  else if (data.address.length < 3) errors.address = 'Адрес слишком короткий.';
+  else if (data.address.length > 160) errors.address = 'Адрес слишком длинный (до 160 символов).';
+
+  if (!data.who) errors.who = 'Напишите, кто нуждается в помощи.';
+  else if (data.who.length < 2) errors.who = 'Слишком короткое описание — напишите чуть подробнее.';
+  else if (data.who.length > 80) errors.who = 'Слишком длинно (до 80 символов).';
+
+  if (!CATEGORY_LABELS[data.category]) errors.category = 'Выберите, что нужно.';
+
+  if (!data.description) errors.description = 'Добавьте описание.';
+  else if (data.description.length < 10) errors.description = 'Опишите, что нужно, — хотя бы 10 символов.';
+  else if (data.description.length > 600) errors.description = 'Описание слишком длинное (до 600 символов).';
+
+  if (data.contact.length > 120) errors.contact = 'Контакт слишком длинный (до 120 символов).';
+
+  return errors;
+}
+
+async function submitEdit(event) {
+  event.preventDefault();
+  const item = state.editingItem;
+  if (!item || els.editSave.disabled) return;
+
+  els.editError.textContent = '';
+  els.editError.hidden = true;
+  clearAllEditErrors();
+
+  const data = readEditForm();
+  const errors = validateEdit(data);
+  const errorFields = Object.entries(errors);
+  if (errorFields.length > 0) {
+    for (const [field, message] of errorFields) setEditError(field, message);
+    const first = EDIT_ORDER.find((field) => errors[field]);
+    if (first === 'category') {
+      els.editForm.querySelector('input[name="editCategory"]')?.focus({ preventScroll: true });
+    } else if (first) {
+      byId(EDIT_FIELDS[first][0])?.focus({ preventScroll: true });
+    }
+    return;
+  }
+
+  setBusy(els.editSave, true, 'Сохраняем…', 'Сохранить');
+  try {
+    const result = await callRpc('admin_update_address', {
+      p_password: state.password,
+      p_address_id: item.id,
+      p_city: data.city,
+      p_address: data.address,
+      p_who: data.who,
+      p_category: data.category,
+      p_description: data.description,
+      p_contact: data.contact,
+    });
+    if (result !== true) {
+      const stillValid = await callRpc('admin_check_password', { p_password: state.password });
+      if (stillValid !== true) {
+        closeDialog(els.editDialog);
+        leavePanel('Сессия устарела — войдите заново.');
+        return;
+      }
+      els.editError.textContent = 'Не удалось сохранить адрес. Проверьте поля и попробуйте ещё раз.';
+      els.editError.hidden = false;
+      return;
+    }
+    for (const list of [state.addresses, state.reports]) {
+      if (!Array.isArray(list)) continue;
+      const row = list.find((entry) => entry.id === item.id);
+      if (row) {
+        row.city = data.city;
+        row.address = data.address;
+        row.who = data.who;
+        row.category = data.category;
+        row.description = data.description;
+        row.contact = data.contact;
+      }
+    }
+    closeDialog(els.editDialog);
+    state.editingItem = null;
+    renderPanel();
+    showToast('Адрес сохранён');
+  } catch (error) {
+    console.error('Не удалось сохранить адрес:', error);
+    els.editError.textContent = 'Не удалось связаться с общей базой. Попробуйте ещё раз.';
+    els.editError.hidden = false;
+  } finally {
+    setBusy(els.editSave, false, 'Сохраняем…', 'Сохранить');
+  }
+}
+
+/* ---------- Удаление ---------- */
 
 function askDelete(item) {
   state.pendingDelete = item;
@@ -378,6 +821,9 @@ async function confirmDelete() {
       }
     }
     state.addresses = state.addresses.filter((address) => address.id !== item.id);
+    if (Array.isArray(state.reports)) {
+      state.reports = state.reports.filter((report) => report.id !== item.id);
+    }
     state.pendingDelete = null;
     closeDialog(els.deleteDialog);
     renderPanel();
@@ -389,6 +835,59 @@ async function confirmDelete() {
     setBusy(els.deleteConfirm, false, 'Удаляем…', 'Удалить адрес');
   }
 }
+
+/* ---------- Выгрузка CSV ---------- */
+
+function csvEscape(value) {
+  const text = String(value ?? '');
+  return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function exportCsv() {
+  const list = filteredAddresses();
+  const header = [
+    'Город',
+    'Адрес',
+    'Кто нуждается',
+    'Тип помощи',
+    'Описание',
+    'Контакт',
+    'Помощь оказана',
+    'Скрыт',
+    'Дата добавления',
+  ];
+  const rows = list.map((item) => [
+    item.city,
+    item.address,
+    item.who,
+    CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other,
+    item.description,
+    item.contact,
+    item.helpDone ? 'Да' : 'Нет',
+    item.hidden ? 'Да' : 'Нет',
+    formatShortDate(item.createdAt),
+  ]);
+  const csv = `\uFEFF${[header, ...rows]
+    .map((row) => row.map(csvEscape).join(';'))
+    .join('\r\n')}\r\n`;
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate(),
+  ).padStart(2, '0')}`;
+  link.href = url;
+  link.download = `sadaka-адреса-${stamp}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  showToast(list.length > 0 ? `Выгружено адресов: ${list.length}` : 'Файл CSV выгружен');
+}
+
+/* ---------- Вход ---------- */
 
 async function handleLogin(event) {
   event.preventDefault();
@@ -431,21 +930,51 @@ function bindEvents() {
   els.loginForm.addEventListener('submit', handleLogin);
   els.toggle.addEventListener('click', togglePassword);
   els.logout.addEventListener('click', () => leavePanel());
-  els.refresh.addEventListener('click', () => loadAddresses());
-  els.emptyAction.addEventListener('click', () => loadAddresses());
+  els.refresh.addEventListener('click', () => loadCurrent());
+  els.emptyAction.addEventListener('click', () => loadCurrent());
+  els.exportButton.addEventListener('click', () => exportCsv());
   els.deleteConfirm.addEventListener('click', confirmDelete);
+
+  els.tabs.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.name === 'adminTab') {
+      setTab(target.value);
+    }
+  });
 
   els.search.addEventListener('input', () => {
     state.query = els.search.value;
     renderPanel();
   });
 
-  for (const dialog of [els.deleteDialog]) {
+  els.editForm.addEventListener('submit', submitEdit);
+  els.editForm.addEventListener('input', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.id === 'edit-description') updateEditCounter();
+    const fieldByInput = {
+      'edit-city': 'city',
+      'edit-address': 'address',
+      'edit-who': 'who',
+      'edit-description': 'description',
+      'edit-contact': 'contact',
+    };
+    if (fieldByInput[target.id]) clearEditError(fieldByInput[target.id]);
+  });
+  els.editForm.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.name === 'editCategory') {
+      clearEditError('category');
+    }
+  });
+
+  for (const dialog of [els.editDialog, els.deleteDialog]) {
     dialog.addEventListener('close', () => {
       if (!document.querySelector('dialog[open]')) {
         document.documentElement.classList.remove('modal-open');
       }
       if (dialog === els.deleteDialog) state.pendingDelete = null;
+      if (dialog === els.editDialog) state.editingItem = null;
     });
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close();
@@ -469,9 +998,13 @@ function cacheElements() {
   els.loginError = byId('admin-login-error');
   els.loginSubmit = byId('admin-login-submit');
   els.unavailable = byId('admin-unavailable');
+  els.title = byId('admin-panel-title');
   els.summary = byId('admin-summary');
+  els.tabs = byId('admin-tabs');
+  els.toolbar = byId('admin-toolbar');
   els.search = byId('admin-search');
   els.resultsInfo = byId('admin-results-info');
+  els.exportButton = byId('admin-export');
   els.refresh = byId('admin-refresh');
   els.list = byId('admin-list');
   els.empty = byId('admin-empty');
@@ -479,6 +1012,16 @@ function cacheElements() {
   els.emptyText = byId('admin-empty-text');
   els.emptyAction = byId('admin-empty-action');
   els.logout = byId('admin-logout');
+  els.editDialog = byId('edit-dialog');
+  els.editForm = byId('edit-form');
+  els.editCity = byId('edit-city');
+  els.editAddress = byId('edit-address');
+  els.editWho = byId('edit-who');
+  els.editDescription = byId('edit-description');
+  els.editDescCounter = byId('edit-desc-counter');
+  els.editContact = byId('edit-contact');
+  els.editError = byId('edit-error');
+  els.editSave = byId('edit-save');
   els.deleteDialog = byId('delete-dialog');
   els.deleteAddress = byId('delete-address');
   els.deleteConfirm = byId('delete-confirm');

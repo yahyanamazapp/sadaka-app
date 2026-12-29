@@ -22,6 +22,8 @@ const STORAGE_KEYS = Object.freeze({
   hiddenDemos: 'sadaka.hiddenDemos',
   favorites: 'sadaka.favorites.v1',
   deviceId: 'sadaka.deviceId.v1',
+  sharedCache: 'sadaka.sharedCache.v1',
+  settlementsCache: 'sadaka.settlementsCache.v1',
 });
 
 const THEME_COLORS = Object.freeze({
@@ -95,12 +97,15 @@ const state = {
   loading: true,
   loadError: false,
   submitting: false,
+  offline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  summaryTouched: false,
 };
 
 const els = {};
 
 const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const desktopSummaryMedia = window.matchMedia('(min-width: 900px)');
 const isIOSDevice =
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -298,6 +303,53 @@ function saveLocalAddresses(list) {
   window.localStorage.setItem(LOCAL_ADDRESSES_KEY, JSON.stringify(list));
 }
 
+function readSharedCache() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.sharedCache);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeAddress).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function hasSharedCache() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEYS.sharedCache) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function saveSharedCache(list) {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.sharedCache, JSON.stringify(list));
+  } catch {
+    // localStorage может быть недоступен — кэш для офлайна просто не сохранится
+  }
+}
+
+function readSettlementsCache() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.settlementsCache);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return normalizeSettlements(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function saveSettlementsCache(list) {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.settlementsCache, JSON.stringify(list));
+  } catch {
+    // localStorage может быть недоступен
+  }
+}
+
 function createLocalId() {
   try {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -480,19 +532,29 @@ function mapSupabaseAddress(row) {
 async function loadStaticData() {
   const wantSupabase = state.staticBackend === 'supabase';
   try {
-    const [addressesResponse, settlementsResponse] = await Promise.all([
-      fetch('data/addresses.json', { cache: 'no-store' }),
-      fetch('data/settlements.json', { cache: 'no-store' }),
-    ]);
-    if (!addressesResponse.ok || !settlementsResponse.ok) {
-      throw new Error(`HTTP ${addressesResponse.status}/${settlementsResponse.status}`);
-    }
-    const [demoRaw, settlementsRaw] = await Promise.all([
-      addressesResponse.json(),
-      settlementsResponse.json(),
-    ]);
-    if (!Array.isArray(demoRaw) || !Array.isArray(settlementsRaw)) {
-      throw new Error('Неожиданный формат данных');
+    let demoRaw = null;
+    let settlementsRaw = null;
+    try {
+      const [addressesResponse, settlementsResponse] = await Promise.all([
+        fetch('data/addresses.json', { cache: 'no-store' }),
+        fetch('data/settlements.json', { cache: 'no-store' }),
+      ]);
+      if (!addressesResponse.ok || !settlementsResponse.ok) {
+        throw new Error(`HTTP ${addressesResponse.status}/${settlementsResponse.status}`);
+      }
+      [demoRaw, settlementsRaw] = await Promise.all([
+        addressesResponse.json(),
+        settlementsResponse.json(),
+      ]);
+      if (!Array.isArray(demoRaw) || !Array.isArray(settlementsRaw)) {
+        throw new Error('Неожиданный формат данных');
+      }
+      saveSettlementsCache(settlementsRaw);
+    } catch (error) {
+      const cachedSettlements = readSettlementsCache();
+      if (navigator.onLine || cachedSettlements.length === 0) throw error;
+      demoRaw = [];
+      settlementsRaw = cachedSettlements;
     }
     const demos = demoRaw.map(normalizeAddress).filter(Boolean);
 
@@ -502,7 +564,17 @@ async function loadStaticData() {
       try {
         shared = await fetchSupabaseAddresses();
         backend = 'supabase';
+        saveSharedCache(shared);
       } catch (error) {
+        const cached = readSharedCache();
+        if (!navigator.onLine && hasSharedCache()) {
+          state.staticBackend = 'supabase';
+          state.addresses = [...cached, ...demos];
+          state.storage = { mode: 'offline', persistent: false };
+          state.settlements = normalizeSettlements(settlementsRaw);
+          state.loadError = false;
+          return;
+        }
         console.error(
           'Не удалось подключиться к общей базе, сохраняем новые адреса на устройстве:',
           error,
@@ -594,6 +666,7 @@ function render() {
   els.citiesTotal.textContent = state.addresses ? String(groups.length) : '';
   els.citiesTotal.setAttribute('aria-label', 'Населённых пунктов');
   renderFavoritesCount();
+  renderSummary();
 
   renderStorageNote();
   renderCityLists(groups);
@@ -659,6 +732,11 @@ function renderStorageNote() {
     els.storageNoteText.textContent = 'Не удалось получить сведения о хранилище.';
     return;
   }
+  if (state.storage.mode === 'offline') {
+    use?.setAttribute('href', '#i-alert');
+    els.storageNoteText.textContent = 'Нет соединения — показаны сохранённые данные.';
+    return;
+  }
   if (state.storage.mode === 'static') {
     use?.setAttribute('href', '#i-info');
     els.storageNoteText.textContent =
@@ -672,6 +750,44 @@ function renderStorageNote() {
     use?.setAttribute('href', '#i-refresh');
     els.storageNoteText.textContent =
       'Временное хранилище: адреса общие для посетителей, но могут сброситься при перезапуске сервера.';
+  }
+}
+
+function renderSummary() {
+  const visible = state.addresses ? state.addresses.filter((item) => !item.hidden) : [];
+  if (!state.addresses || state.loadError || visible.length === 0) {
+    els.heroSummary.hidden = true;
+    return;
+  }
+  els.heroSummary.hidden = false;
+
+  const needed = visible.filter((item) => !item.helpDone);
+  const doneCount = visible.length - needed.length;
+  const cities = new Set(visible.map((item) => item.city.toLocaleLowerCase('ru-RU'))).size;
+
+  els.summaryNeeded.textContent = String(needed.length);
+  els.summaryDone.textContent = String(doneCount);
+  els.summaryCities.textContent = String(cities);
+  els.heroSummaryBrief.textContent = `Ждут помощи: ${needed.length} · Помощь оказана: ${doneCount}`;
+
+  const fragment = document.createDocumentFragment();
+  for (const key of CATEGORY_KEYS) {
+    const count = needed.filter((item) => item.category === key).length;
+    if (count === 0) continue;
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = CATEGORY_LABELS[key];
+    const value = document.createElement('span');
+    value.className = 'hero-summary-count';
+    value.textContent = String(count);
+    li.append(name, value);
+    fragment.appendChild(li);
+  }
+  els.summaryCategories.replaceChildren(fragment);
+  els.summaryCategories.hidden = needed.length === 0;
+
+  if (!state.summaryTouched) {
+    els.heroSummary.open = desktopSummaryMedia.matches;
   }
 }
 
@@ -1077,6 +1193,10 @@ function buildCard(item) {
   const shared = isSharedBackend();
   slot('done').hidden = !shared;
   slot('report').hidden = !shared;
+  if (state.offline) {
+    slot('done').disabled = true;
+    slot('report').disabled = true;
+  }
 
   const favoriteButton = slot('favorite');
   const favorite = isFavorite(item.id);
@@ -1291,6 +1411,10 @@ function goToFavorite(item) {
 /* ---------- Помощь оказана ---------- */
 
 async function toggleHelpDone(item, button) {
+  if (state.offline) {
+    showToast('Нет соединения — отметка недоступна.');
+    return;
+  }
   if (!isSharedBackend() || button.disabled) return;
   const next = !item.helpDone;
   button.disabled = true;
@@ -1335,6 +1459,11 @@ function openReportDialog(item) {
 
 async function submitReport(event) {
   event.preventDefault();
+  if (state.offline) {
+    els.reportError.textContent = 'Нет соединения — жалоба недоступна без интернета.';
+    els.reportError.hidden = false;
+    return;
+  }
   if (!state.reportTarget || els.reportSubmit.disabled) return;
 
   const reason =
@@ -1656,6 +1785,10 @@ function populateCitySelect(groups) {
 }
 
 function openAddDialog({ newCity = '' } = {}) {
+  if (state.offline) {
+    showToast('Нет соединения — добавление адресов недоступно.');
+    return;
+  }
   const groups = groupCities(state.addresses || []);
   els.addForm.reset();
   clearAllErrors();
@@ -1951,6 +2084,10 @@ async function submitSupabaseAddress(data) {
 async function submitAddForm(event) {
   event.preventDefault();
   if (state.submitting) return;
+  if (state.offline) {
+    showFormError('Нет соединения. Добавление адресов недоступно без интернета.');
+    return;
+  }
 
   hideFormError();
   clearAllErrors();
@@ -2045,6 +2182,30 @@ function showToast(message) {
   }, 3400);
 }
 
+/* ---------- Офлайн-режим ---------- */
+
+function renderOfflineState() {
+  const offline = state.offline;
+  els.offlineBar.hidden = !offline;
+  els.addOpen.disabled = offline;
+  els.addOpen.title = offline ? 'Добавление адресов недоступно без интернета' : '';
+  document.querySelectorAll('[data-footer-add]').forEach((button) => {
+    button.disabled = offline;
+  });
+  if (state.addresses) render();
+}
+
+function registerServiceWorker() {
+  if (!STATIC_MODE || !('serviceWorker' in navigator)) return;
+  const { protocol, hostname } = window.location;
+  const secure =
+    protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
+  if (!secure) return;
+  navigator.serviceWorker.register('sw.js').catch((error) => {
+    console.warn('Service worker не зарегистрирован:', error);
+  });
+}
+
 /* ---------- События ---------- */
 
 function bindEvents() {
@@ -2060,6 +2221,23 @@ function bindEvents() {
     els.errReportReason.hidden = true;
   });
   window.addEventListener('afterprint', () => els.printView.replaceChildren());
+  window.addEventListener('offline', () => {
+    state.offline = true;
+    renderOfflineState();
+  });
+  window.addEventListener('online', () => {
+    state.offline = false;
+    renderOfflineState();
+    loadAddresses();
+  });
+  els.offlineRetry.addEventListener('click', () => {
+    state.offline = !navigator.onLine;
+    renderOfflineState();
+    loadAddresses();
+  });
+  els.heroSummary.querySelector('summary')?.addEventListener('click', () => {
+    state.summaryTouched = true;
+  });
 
   document.querySelectorAll('[data-footer-add]').forEach((button) => {
     button.addEventListener('click', () => openAddDialog());
@@ -2162,6 +2340,14 @@ function cacheElements() {
     'stat-total',
     'stat-cities',
     'cities-total',
+    'offline-bar',
+    'offline-retry',
+    'hero-summary',
+    'hero-summary-brief',
+    'summary-needed',
+    'summary-done',
+    'summary-cities',
+    'summary-categories',
     'city-search-side',
     'cities-side-list',
     'cities-side-empty',
@@ -2237,9 +2423,13 @@ function init() {
   cacheElements();
   state.hiddenDemos = readHiddenDemos();
   state.favorites = readFavorites();
+  state.offline = !navigator.onLine;
   initTheme();
   bindEvents();
+  renderOfflineState();
   loadAddresses();
+  if (document.readyState === 'complete') registerServiceWorker();
+  else window.addEventListener('load', registerServiceWorker, { once: true });
 }
 
 if (document.readyState === 'loading') {

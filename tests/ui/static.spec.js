@@ -75,6 +75,20 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(card.locator('[data-slot="done"]')).toBeHidden();
     await expect(card.locator('[data-slot="report"]')).toBeHidden();
 
+    // Сводка помощи на главной: на телефоне свёрнута в одну строку и раскрывается
+    const summary = page.locator('#hero-summary');
+    await expect(summary).toBeVisible();
+    await expect(page.locator('#summary-needed')).toHaveText('1');
+    await expect(page.locator('#summary-done')).toHaveText('0');
+    await expect(page.locator('#summary-cities')).toHaveText('1');
+    expect(await summary.evaluate((node) => node.open)).toBe(false);
+    await summary.locator('summary').click();
+    await expect(summary).toHaveAttribute('open', '');
+    await expect(page.locator('#summary-categories li')).toHaveCount(1);
+    await expect(page.locator('#summary-categories li')).toContainText('Продукты');
+    await summary.locator('summary').click();
+    await expect(summary).not.toHaveAttribute('open', '');
+
     // «Поделиться» без Web Share API копирует текст в буфер
     await card.getByRole('button', { name: 'Поделиться' }).click();
     await expect(page.locator('#toast')).toHaveText('Текст скопирован — можно отправить в мессенджере');
@@ -199,5 +213,35 @@ test.describe('Садака — версия для GitHub Pages без обще
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('service worker кэширует сайт и открывает его без интернета', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
+
+    const hasController = await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return false;
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]);
+      return Boolean(navigator.serviceWorker.controller);
+    });
+    if (!hasController) {
+      await page.waitForTimeout(1500);
+    }
+
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(page.locator('#add-open')).toBeDisabled();
+    await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
+    await context.setOffline(false);
+
+    expect(errors).toEqual([]);
   });
 });

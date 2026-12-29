@@ -12,7 +12,8 @@ function corsHeaders(request) {
   };
 }
 
-function makeSupabaseMock(initialRows, { fail = false } = {}) {
+function makeSupabaseMock(initialRows, options = {}) {
+  if (options.fail === undefined) options.fail = false;
   let rows = initialRows.map((row) => ({ ...row }));
   const reports = new Map();
   const posted = [];
@@ -24,7 +25,7 @@ function makeSupabaseMock(initialRows, { fail = false } = {}) {
       await route.fulfill({ status: 204, headers: corsHeaders(request) });
       return;
     }
-    if (fail) {
+    if (options.fail) {
       await route.fulfill({
         status: 503,
         contentType: 'application/json',
@@ -84,7 +85,7 @@ function makeSupabaseMock(initialRows, { fail = false } = {}) {
     return json(200, rows);
   }
 
-  return { handleRest, posted, rpcCalls };
+  return { handleRest, posted, rpcCalls, options };
 }
 
 async function mockSupabase(page, initialRows, options) {
@@ -315,6 +316,75 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
 
     await page.reload();
     await expect(page.locator('#cards .card', { hasText: 'ул. Запасная, 2' })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('офлайн-режим: предупреждение, отключение действий и сохранённые данные', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    const mock = await mockSupabase(page, [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        city: 'Сунжа',
+        address: 'ул. Общая, 5',
+        who: 'Семья из пяти человек',
+        category: 'food',
+        description: 'Нужны продукты на неделю, помогаем адресно.',
+        contact: '',
+        is_demo: false,
+        help_done: false,
+        hidden: false,
+        created_at: '2026-12-01T10:00:00+00:00',
+      },
+    ]);
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.locator('#stat-total')).toHaveText('1');
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(
+      await page.evaluate(() => Boolean(localStorage.getItem('sadaka.sharedCache.v1'))),
+    ).toBe(true);
+    expect(
+      await page.evaluate(() => Boolean(localStorage.getItem('sadaka.settlementsCache.v1'))),
+    ).toBe(true);
+
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(page.locator('#offline-bar')).toContainText(
+      'Нет соединения — показаны сохранённые данные',
+    );
+    await expect(page.locator('#add-open')).toBeDisabled();
+    const card = page.locator('#cards .card').first();
+    await expect(card.getByRole('button', { name: 'Помощь оказана' })).toBeDisabled();
+    await expect(card.getByRole('button', { name: 'Пожаловаться' })).toBeDisabled();
+
+    // «Повторить» без сети показывает сохранённые на устройстве данные
+    mock.options.fail = true;
+    await page.locator('#offline-retry').click();
+    await expect(page.locator('#storage-note-text')).toHaveText(
+      'Нет соединения — показаны сохранённые данные.',
+    );
+    await expect(page.locator('#stat-total')).toHaveText('1');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#cards .card', { hasText: 'ул. Общая, 5' })).toHaveCount(1);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+
+    // После возврата связи данные снова приходят из общей базы
+    mock.options.fail = false;
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    await expect(page.locator('#storage-note-text')).toHaveText(
+      'Адреса хранятся в общей базе и видны всем посетителям.',
+    );
+    await expect(page.locator('#add-open')).toBeEnabled();
+    await expect(
+      page.locator('#cards .card').getByRole('button', { name: 'Помощь оказана' }),
+    ).toBeEnabled();
+
     expect(errors).toEqual([]);
   });
 });

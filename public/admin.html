@@ -81,7 +81,17 @@
         </div>
         <button class="button button--outline button--sm" id="admin-logout" type="button">Выйти</button>
       </div>
-      <div class="admin-toolbar">
+      <div class="segmented admin-tabs" id="admin-tabs" role="tablist" aria-label="Разделы админ-панели">
+        <label class="segmented-option">
+          <input type="radio" name="adminTab" value="addresses" checked>
+          <span>Адреса</span>
+        </label>
+        <label class="segmented-option">
+          <input type="radio" name="adminTab" value="reports">
+          <span>Жалобы</span>
+        </label>
+      </div>
+      <div class="admin-toolbar" id="admin-toolbar">
         <label class="search-field" for="admin-search">
           <svg class="icon icon--sm search-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
           <input class="input search-input" id="admin-search" type="search" placeholder="Поиск по городу, адресу или описанию" autocomplete="off" aria-label="Поиск по адресам">
@@ -90,6 +100,7 @@
       <div class="results-bar">
         <p class="results-info" id="admin-results-info" aria-live="polite" hidden></p>
         <div class="results-actions">
+          <button class="text-button" id="admin-export" type="button">Выгрузить CSV</button>
           <button class="text-button" id="admin-refresh" type="button">Обновить</button>
         </div>
       </div>
@@ -102,6 +113,68 @@
       </div>
     </section>
   </main>
+
+  <dialog class="sheet sheet--form" id="edit-dialog" aria-labelledby="edit-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Редактирование</p>
+        <h2 class="sheet-title" id="edit-dialog-title">Изменить адрес</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть форму">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <form class="add-form" id="edit-form" novalidate>
+      <div class="sheet-body">
+        <div class="form-field">
+          <label class="label" for="edit-city">Город или село <span class="req" aria-hidden="true">*</span></label>
+          <input class="input" id="edit-city" type="text" maxlength="80" autocomplete="off">
+          <p class="field-error" id="err-edit-city" hidden></p>
+        </div>
+        <div class="form-field">
+          <label class="label" for="edit-address">Адрес <span class="req" aria-hidden="true">*</span></label>
+          <input class="input" id="edit-address" type="text" maxlength="160" autocomplete="off">
+          <p class="field-error" id="err-edit-address" hidden></p>
+        </div>
+        <div class="form-field">
+          <label class="label" for="edit-who">Кто нуждается <span class="req" aria-hidden="true">*</span></label>
+          <input class="input" id="edit-who" type="text" maxlength="80" autocomplete="off">
+          <p class="field-error" id="err-edit-who" hidden></p>
+        </div>
+        <fieldset class="form-field">
+          <legend class="label">Что нужно <span class="req" aria-hidden="true">*</span></legend>
+          <div class="category-options">
+            <label class="choice"><input type="radio" name="editCategory" value="food"><span>Продукты</span></label>
+            <label class="choice"><input type="radio" name="editCategory" value="clothing"><span>Одежда</span></label>
+            <label class="choice"><input type="radio" name="editCategory" value="medicine"><span>Лекарства</span></label>
+            <label class="choice"><input type="radio" name="editCategory" value="housing"><span>Оплата жилья</span></label>
+            <label class="choice"><input type="radio" name="editCategory" value="other"><span>Другое</span></label>
+          </div>
+          <p class="field-error" id="err-edit-category" hidden></p>
+        </fieldset>
+        <div class="form-field">
+          <label class="label" for="edit-description">Описание <span class="req" aria-hidden="true">*</span></label>
+          <textarea class="input textarea" id="edit-description" rows="4" maxlength="600"></textarea>
+          <div class="hint-row">
+            <p class="hint">Не менее 10 и не более 600 символов.</p>
+            <p class="counter" id="edit-desc-counter" aria-hidden="true">0 / 600</p>
+          </div>
+          <p class="field-error" id="err-edit-description" hidden></p>
+        </div>
+        <div class="form-field">
+          <label class="label" for="edit-contact">Контакт <span class="optional">необязательно</span></label>
+          <input class="input" id="edit-contact" type="text" maxlength="120" autocomplete="off">
+          <p class="field-error" id="err-edit-contact" hidden></p>
+        </div>
+        <p class="form-error" id="edit-error" role="alert" hidden></p>
+      </div>
+      <div class="sheet-foot">
+        <button class="button button--ghost" type="button" data-close-dialog>Отмена</button>
+        <button class="button button--primary" id="edit-save" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="sheet sheet--compact" id="delete-dialog" aria-labelledby="delete-dialog-title">
     <div class="sheet-grab" aria-hidden="true"></div>
