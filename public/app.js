@@ -20,6 +20,7 @@ const STORAGE_KEYS = Object.freeze({
   theme: 'sadaka.theme',
   largeFont: 'sadaka.largeFont',
   city: 'sadaka.city',
+  myCity: 'sadaka.myCity.v1',
   hiddenDemos: 'sadaka.hiddenDemos',
   favorites: 'sadaka.favorites.v1',
   deviceId: 'sadaka.deviceId.v1',
@@ -119,6 +120,9 @@ const state = {
   initialCity: null,
   cityQuerySide: '',
   cityQuerySheet: '',
+  myCity: null,
+  pinnedVisitCity: null,
+  pinnedNewCount: 0,
   newId: null,
   imageTarget: null,
   imageFormat: 'post',
@@ -342,6 +346,114 @@ function saveCity(name) {
     else window.localStorage.removeItem(STORAGE_KEYS.city);
   } catch {
     // ignore
+  }
+}
+
+function readMyCity() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.myCity);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+    if (!name) return null;
+    const lastSeen = Number(parsed.lastSeen);
+    return { name, lastSeen: Number.isFinite(lastSeen) && lastSeen > 0 ? lastSeen : 0 };
+  } catch {
+    return null;
+  }
+}
+
+function saveMyCity() {
+  try {
+    if (state.myCity && state.myCity.name) {
+      window.localStorage.setItem(STORAGE_KEYS.myCity, JSON.stringify(state.myCity));
+    } else {
+      window.localStorage.removeItem(STORAGE_KEYS.myCity);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function isMyCity(name) {
+  if (!name || !state.myCity || !state.myCity.name) return false;
+  return (
+    state.myCity.name.toLocaleLowerCase('ru-RU') ===
+    String(name).trim().toLocaleLowerCase('ru-RU')
+  );
+}
+
+function countNewAddressesInGroup(group, since) {
+  if (!group || !since) return 0;
+  let count = 0;
+  for (const item of group.items) {
+    const created = new Date(item.createdAt).getTime();
+    if (Number.isFinite(created) && created > since) count += 1;
+  }
+  return count;
+}
+
+function updatePinnedVisit(group) {
+  if (!group || !isMyCity(group.name)) {
+    state.pinnedVisitCity = null;
+    state.pinnedNewCount = 0;
+    return;
+  }
+  if (state.pinnedVisitCity === group.name) return;
+  const since = state.myCity && state.myCity.lastSeen ? state.myCity.lastSeen : 0;
+  state.pinnedNewCount = countNewAddressesInGroup(group, since);
+  state.pinnedVisitCity = group.name;
+  if (state.myCity) {
+    state.myCity.lastSeen = Date.now();
+    saveMyCity();
+  }
+}
+
+function toggleMyCity(name) {
+  const target = name ? canonicalCityName(name) : '';
+  if (!target) return;
+  if (isMyCity(target)) {
+    state.myCity = null;
+    state.pinnedVisitCity = null;
+    state.pinnedNewCount = 0;
+    saveMyCity();
+    render();
+    showToast('Город убран из моего');
+    return;
+  }
+  state.myCity = { name: target, lastSeen: Date.now() };
+  state.pinnedVisitCity = null;
+  state.pinnedNewCount = 0;
+  saveMyCity();
+  render();
+  showToast('Город закреплён как мой');
+}
+
+function renderMyCityHeader(group) {
+  const city = group ? group.name : '';
+  const pinned = Boolean(city && isMyCity(city));
+  document.querySelectorAll('[data-my-city-toggle]').forEach((button) => {
+    button.hidden = !city;
+    button.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+    if (!city) {
+      button.removeAttribute('aria-label');
+      button.removeAttribute('title');
+      return;
+    }
+    button.setAttribute(
+      'aria-label',
+      pinned ? `Убрать «${city}» из моего города` : `Сделать «${city}» моим городом`,
+    );
+    button.title = pinned ? 'Убрать из моего города' : 'Сделать моим городом';
+  });
+  if (!els.myCityNews) return;
+  if (city && pinned && state.pinnedNewCount > 0) {
+    els.myCityNews.hidden = false;
+    els.myCityNews.textContent = `Новых адресов с прошлого визита: ${state.pinnedNewCount}`;
+  } else {
+    els.myCityNews.hidden = true;
+    els.myCityNews.textContent = '';
   }
 }
 
@@ -678,7 +790,10 @@ function handlePopState() {
     if (targetAddress) targetCity = targetAddress.city;
   }
   if (!targetCity && cityParam) targetCity = canonicalCityName(cityParam);
-  if (!targetCity) targetCity = state.initialCity || readSavedCity() || state.city || '';
+  if (!targetCity) {
+    const pinnedFallback = state.myCity && state.myCity.name ? state.myCity.name : '';
+    targetCity = state.initialCity || pinnedFallback || readSavedCity() || state.city || '';
+  }
 
   if (targetCity) state.city = targetCity;
   state.query = '';
@@ -889,6 +1004,18 @@ function pickCity(groups) {
     return;
   }
   if (state.city && groups.some((group) => group.name === state.city)) return;
+  const pinnedKey = state.myCity && state.myCity.name
+    ? state.myCity.name.toLocaleLowerCase('ru-RU')
+    : '';
+  if (pinnedKey) {
+    const pinnedGroup = groups.find(
+      (group) => group.name.toLocaleLowerCase('ru-RU') === pinnedKey,
+    );
+    if (pinnedGroup) {
+      state.city = pinnedGroup.name;
+      return;
+    }
+  }
   const saved = readSavedCity().trim().toLocaleLowerCase('ru-RU');
   const savedGroup = saved
     ? groups.find((group) => group.name.toLocaleLowerCase('ru-RU') === saved)
@@ -1094,6 +1221,7 @@ function render() {
   renderCityLists(groups);
 
   if (state.loading) {
+    renderMyCityHeader(null);
     renderLoading();
     setCityHeader({
       title: 'Загрузка…',
@@ -1106,6 +1234,7 @@ function render() {
   }
 
   if (state.loadError) {
+    renderMyCityHeader(null);
     renderLoadError();
     setCityHeader({
       title: 'Адреса недоступны',
@@ -1118,6 +1247,9 @@ function render() {
   }
 
   if (state.searchScope === 'all') {
+    state.pinnedVisitCity = null;
+    state.pinnedNewCount = 0;
+    renderMyCityHeader(null);
     const result = renderGlobalResults();
     setCityHeader({
       title: 'Поиск по всей Ингушетии',
@@ -1131,6 +1263,9 @@ function render() {
   }
 
   if (!groups.length) {
+    state.pinnedVisitCity = null;
+    state.pinnedNewCount = 0;
+    renderMyCityHeader(null);
     renderNoCities();
     setCityHeader({
       title: 'Пока нет городов и сёл',
@@ -1144,6 +1279,8 @@ function render() {
 
   const group = groups.find((item) => item.name === state.city) || groups[0];
   state.city = group.name;
+  updatePinnedVisit(group);
+  renderMyCityHeader(group);
   setCityHeader({
     title: group.name,
     meta: countLabel(group.items.length),
@@ -1245,9 +1382,16 @@ function renderCityList(container, groups, query, sheet) {
   const q = query.trim().toLocaleLowerCase('ru-RU');
   const matching = q
     ? groups.filter((group) => group.name.toLocaleLowerCase('ru-RU').includes(q))
-    : groups;
-  const populated = matching.filter((group) => group.items.length > 0);
-  const empty = matching.filter((group) => group.items.length === 0);
+    : groups.slice();
+  const pinnedKey = state.myCity && state.myCity.name
+    ? state.myCity.name.toLocaleLowerCase('ru-RU')
+    : '';
+  const isPinnedGroup = (group) =>
+    Boolean(pinnedKey) && group.name.toLocaleLowerCase('ru-RU') === pinnedKey;
+  const pinnedGroup = matching.find(isPinnedGroup) || null;
+  const rest = pinnedGroup ? matching.filter((group) => group !== pinnedGroup) : matching;
+  const populated = rest.filter((group) => group.items.length > 0);
+  const empty = rest.filter((group) => group.items.length === 0);
   const showLabels = populated.length > 0 && empty.length > 0;
   const fragment = document.createDocumentFragment();
 
@@ -1261,31 +1405,59 @@ function renderCityList(container, groups, query, sheet) {
 
   const appendRows = (items) => {
     for (const group of items) {
+      const pinned = isPinnedGroup(group);
+      const wrap = document.createElement('div');
+      wrap.className = sheet ? 'city-row-wrap city-row-wrap--sheet' : 'city-row-wrap';
+
       const button = document.createElement('button');
       button.type = 'button';
       button.className = sheet ? 'city-row city-row--sheet' : 'city-row';
       button.setAttribute('aria-current', group.name === state.city ? 'true' : 'false');
       button.dataset.empty = group.items.length === 0 ? 'true' : 'false';
 
+      const main = document.createElement('span');
+      main.className = 'city-row-main';
       const name = document.createElement('span');
       name.className = 'city-row-name';
       name.textContent = group.name;
+      main.appendChild(name);
+      if (pinned) {
+        const badge = document.createElement('span');
+        badge.className = 'city-row-my';
+        badge.textContent = 'Мой город';
+        main.appendChild(badge);
+      }
 
       const count = document.createElement('span');
       count.className = 'city-row-count';
       count.textContent = countLabel(group.items.length);
 
-      button.append(name, count);
+      button.append(main, count);
       button.addEventListener('click', () => {
         const fromSheet = sheet;
         if (fromSheet && els.cityDialog.open) els.cityDialog.close();
         selectCity(group.name);
         if (fromSheet) window.setTimeout(scrollToAddresses, 90);
       });
-      fragment.appendChild(button);
+
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = sheet ? 'city-row-pin city-row-pin--sheet' : 'city-row-pin';
+      pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+      pin.setAttribute('aria-label', pinned ? 'Убрать из моего города' : 'Сделать моим городом');
+      pin.title = pinned ? 'Убрать из моего города' : 'Сделать моим городом';
+      pin.appendChild(createIcon('#i-housing', 'icon icon--sm'));
+      pin.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleMyCity(group.name);
+      });
+
+      wrap.append(button, pin);
+      fragment.appendChild(wrap);
     }
   };
 
+  if (pinnedGroup) appendRows([pinnedGroup]);
   if (showLabels) appendLabel('С адресами');
   appendRows(populated);
   if (showLabels) appendLabel('Без адресов');
@@ -3556,6 +3728,11 @@ function bindEvents() {
   document.querySelectorAll('[data-footer-theme]').forEach((button) => {
     button.addEventListener('click', () => openDialog(els.themeDialog));
   });
+  document.querySelectorAll('[data-my-city-toggle]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (state.city) toggleMyCity(state.city);
+    });
+  });
 
   els.citySelectMobile.addEventListener('click', () => {
     state.cityQuerySheet = '';
@@ -3676,6 +3853,7 @@ function cacheElements() {
     'mobile-city-meta',
     'city-heading',
     'city-meta',
+    'my-city-news',
     'address-search',
     'address-search-clear',
     'search-scope',
@@ -3767,6 +3945,7 @@ function init() {
   cacheElements();
   state.hiddenDemos = readHiddenDemos();
   state.favorites = readFavorites();
+  state.myCity = readMyCity();
   state.offline = !navigator.onLine;
   initTheme();
   bindEvents();

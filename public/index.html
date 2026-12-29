@@ -262,13 +262,26 @@
           </span>
         </button>
 
+        <button class="button button--outline button--sm my-city-toggle my-city-toggle--mobile" type="button" data-my-city-toggle aria-pressed="false" hidden>
+          <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-housing"></use></svg>
+          <span>Мой город</span>
+        </button>
+
         <header class="city-header">
           <div>
             <p class="eyebrow">Адреса помощи</p>
             <h2 class="city-title" id="city-heading">Выберите город или село</h2>
           </div>
-          <p class="city-meta" id="city-meta"></p>
+          <div class="city-head-actions">
+            <p class="city-meta" id="city-meta"></p>
+            <button class="button button--outline button--sm my-city-toggle" type="button" data-my-city-toggle aria-pressed="false" hidden>
+              <svg class="icon icon--sm" aria-hidden="true" focusable="false"><use href="#i-housing"></use></svg>
+              <span>Мой город</span>
+            </button>
+          </div>
         </header>
+
+        <p class="my-city-news" id="my-city-news" role="status" hidden></p>
 
         <div class="toolbar">
           <div class="toolbar-row">

@@ -761,6 +761,153 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('«Мой город»: закрепление, первый в списке, новые адреса и ссылки', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const oldDate = new Date(Date.now() - 2 * 86400000).toISOString();
+    const seeded = [
+      {
+        id: 'local-sunzha',
+        city: 'Сунжа',
+        address: 'ул. Тихая, 1',
+        who: 'Семья в Сунже',
+        category: 'food',
+        description: 'Нужны продукты для семьи на неделю.',
+        contact: '',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: oldDate,
+      },
+      {
+        id: 'local-nazran',
+        city: 'Назрань',
+        address: 'ул. Новая, 2',
+        who: 'Семья в Назрани',
+        category: 'food',
+        description: 'Нужны продукты для семьи на неделю.',
+        contact: '',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: oldDate,
+      },
+    ];
+    await page.addInitScript((rows) => {
+      if (!window.localStorage.getItem('sadaka.localAddresses.v1')) {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+      }
+    }, seeded);
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    const mobileToggle = page.locator('.my-city-toggle--mobile');
+    await expect(mobileToggle).toBeVisible();
+    await expect(mobileToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Закрепление из шапки выбранного города
+    await mobileToggle.click();
+    await expect(mobileToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#toast')).toHaveText('Город закреплён как мой');
+    const storedPinned = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('sadaka.myCity.v1')),
+    );
+    expect(storedPinned.name).toBe('Сунжа');
+    expect(typeof storedPinned.lastSeen).toBe('number');
+
+    // Закреплённый город первый в списке с пометкой «Мой город»
+    await page.locator('#city-select-mobile').click();
+    const cityDialog = page.locator('#city-dialog');
+    await expect(cityDialog).toBeVisible();
+    await expect(cityDialog.locator('.city-row')).toHaveCount(122);
+    const firstRow = cityDialog.locator('.city-row').first();
+    await expect(firstRow).toContainText('Сунжа');
+    await expect(firstRow.locator('.city-row-my')).toHaveText('Мой город');
+
+    // Переключатель в бланке выбора закрепляет другой город
+    const nazranWrap = cityDialog.locator('.city-row-wrap', { hasText: 'Назрань' });
+    await expect(nazranWrap).toHaveCount(1);
+    await nazranWrap.locator('.city-row-pin').click();
+    await expect(page.locator('#toast')).toHaveText('Город закреплён как мой');
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.myCity.v1')).name),
+    ).toBe('Назрань');
+    await expect(cityDialog.locator('.city-row').first()).toContainText('Назрань');
+    await expect(cityDialog.locator('.city-row').first().locator('.city-row-my')).toHaveText(
+      'Мой город',
+    );
+    await page.keyboard.press('Escape');
+    await expect(cityDialog).toBeHidden();
+    await expect(mobileToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Закреплённый город выбирается по умолчанию, если в ссылке нет города
+    await page.goto('/sadaka-app/?static=1');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#my-city-news')).toBeHidden();
+    await expect(page.locator('.my-city-toggle--mobile')).toHaveAttribute('aria-pressed', 'true');
+
+    // Новый адрес в закреплённом городе показывается в строке под заголовком
+    await page.evaluate(() => {
+      const list = JSON.parse(localStorage.getItem('sadaka.localAddresses.v1') || '[]');
+      list.push({
+        id: 'local-nazran-new',
+        city: 'Назрань',
+        address: 'ул. Свежая, 3',
+        who: 'Новая семья',
+        category: 'medicine',
+        description: 'Нужны лекарства на месяц по назначению врача.',
+        contact: '',
+        isDemo: false,
+        helpDone: false,
+        hidden: false,
+        createdAt: new Date().toISOString(),
+      });
+      localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(list));
+      const myCity = JSON.parse(localStorage.getItem('sadaka.myCity.v1'));
+      myCity.lastSeen = Date.now() - 86400000;
+      localStorage.setItem('sadaka.myCity.v1', JSON.stringify(myCity));
+    });
+    await page.reload();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#my-city-news')).toBeVisible();
+    await expect(page.locator('#my-city-news')).toHaveText(
+      'Новых адресов с прошлого визита: 1',
+    );
+    await expect(page.locator('#cards .card', { hasText: 'Новая семья' })).toHaveCount(1);
+    const lastSeenInfo = await page.evaluate(() => {
+      const myCity = JSON.parse(localStorage.getItem('sadaka.myCity.v1'));
+      return { lastSeen: myCity.lastSeen, now: Date.now() };
+    });
+    expect(lastSeenInfo.now - lastSeenInfo.lastSeen).toBeLessThan(60000);
+
+    // После просмотра списка строка исчезает
+    await page.reload();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Назрань');
+    await expect(page.locator('#my-city-news')).toBeHidden();
+
+    // Ссылка ?city= не ломается и выбирает указанный город, закреплённый остаётся первым
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await expect(page.locator('#my-city-news')).toBeHidden();
+    await expect(page.locator('.my-city-toggle--mobile')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#city-select-mobile').click();
+    await expect(cityDialog.locator('.city-row').first()).toContainText('Назрань');
+    await page.keyboard.press('Escape');
+    await expect(cityDialog).toBeHidden();
+
+    // В офлайне закреплённый выбор и сохранённые данные продолжают работать
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
   test('крупный шрифт: переключатель, сохранение и отсутствие переполнения', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

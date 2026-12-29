@@ -4023,6 +4023,140 @@ dialog.sheet::backdrop {
   }
 }
 
+/* Мой город */
+
+.city-row-wrap {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+}
+
+.city-row-wrap .city-row {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  border-bottom: 0;
+}
+
+.city-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.city-row-my {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 2px 7px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.city-row-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  min-height: 48px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.city-row-pin:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.city-row-pin[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.city-row-pin--sheet {
+  min-height: 54px;
+}
+
+.city-row-pin .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.my-city-toggle[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.my-city-toggle[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--paper);
+  opacity: 0.88;
+}
+
+.my-city-toggle--mobile {
+  display: inline-flex;
+  margin: -6px 0 16px;
+}
+
+.city-head-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.city-head-actions .city-meta {
+  padding-bottom: 0;
+}
+
+.my-city-news {
+  margin: -10px 0 16px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 899px) {
+  .my-city-news {
+    margin: 0 0 16px;
+  }
+}
+
+@media (min-width: 900px) {
+  .my-city-toggle--mobile {
+    display: none;
+  }
+}
+
+@media screen {
+  html[data-font="large"] .my-city-news {
+    font-size: 15.5px;
+  }
+
+  html[data-font="large"] .city-row-my {
+    font-size: 11.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
