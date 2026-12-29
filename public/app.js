@@ -697,6 +697,13 @@ async function callSupabaseRpc(name, body) {
   return response.json();
 }
 
+function recordSiteVisit() {
+  if (!isSharedBackend() || !navigator.onLine) return;
+  callSupabaseRpc('record_visit', {}).catch((error) => {
+    console.warn('Не удалось учесть посещение сайта:', error);
+  });
+}
+
 function isStaleAddress(item) {
   const reference = item.confirmedAt || item.createdAt;
   if (!reference) return false;
@@ -4627,7 +4634,7 @@ function init() {
   initTheme();
   bindEvents();
   renderOfflineState();
-  loadAddresses();
+  loadAddresses().then(() => recordSiteVisit());
   if (document.readyState === 'complete') registerServiceWorker();
   else window.addEventListener('load', registerServiceWorker, { once: true });
 }

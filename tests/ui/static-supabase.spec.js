@@ -44,6 +44,11 @@ function makeSupabaseMock(initialRows, options = {}) {
       });
 
     const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/rpc/record_visit')) {
+      const body = JSON.parse(request.postData() || '{}');
+      rpcCalls.push({ name: 'record_visit', body });
+      return json(200, true);
+    }
     if (pathname.endsWith('/rpc/set_address_help_done')) {
       const body = JSON.parse(request.postData());
       rpcCalls.push({ name: 'set_address_help_done', body });
@@ -785,6 +790,23 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
     );
     expect(overflow).toBeLessThanOrEqual(1);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('учитывает открытие сайта в общей базе', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const { rpcCalls } = await mockSupabase(page, []);
+
+    await page.goto('/sadaka-app/?static=1');
+    await expect
+      .poll(() => rpcCalls.filter((call) => call.name === 'record_visit').length)
+      .toBe(1);
+    const visitCall = rpcCalls.find((call) => call.name === 'record_visit');
+    expect(visitCall.body).toEqual({});
     expect(errors).toEqual([]);
   });
 });

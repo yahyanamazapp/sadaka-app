@@ -52,6 +52,9 @@ const state = {
   stats: null,
   statsLoading: false,
   statsError: false,
+  visits: null,
+  visitsLoading: false,
+  visitsError: false,
   backupData: null,
   onlyStale: false,
   tab: 'addresses',
@@ -318,6 +321,9 @@ function resetTab() {
   state.stats = null;
   state.statsLoading = false;
   state.statsError = false;
+  state.visits = null;
+  state.visitsLoading = false;
+  state.visitsError = false;
   state.backupData = null;
   state.onlyStale = false;
   state.materials = { format: 'poster', city: '' };
@@ -355,6 +361,7 @@ function loadCurrent() {
   else if (state.tab === 'deleted') loadArchive();
   else if (state.tab === 'feedback') loadFeedback();
   else if (state.tab === 'stats') loadStats();
+  else if (state.tab === 'visits') loadVisits();
   else if (state.tab === 'materials') renderPanel();
   else loadAddresses();
 }
@@ -448,7 +455,7 @@ async function loadArchive() {
 }
 
 function setTab(tab) {
-  if (!['addresses', 'reports', 'deleted', 'feedback', 'stats', 'materials'].includes(tab)) return;
+  if (!['addresses', 'reports', 'deleted', 'feedback', 'stats', 'visits', 'materials'].includes(tab)) return;
   state.tab = tab;
   const radio = els.tabs.querySelector(`input[name="adminTab"][value="${tab}"]`);
   if (radio) radio.checked = true;
@@ -460,7 +467,7 @@ function setTab(tab) {
   els.list.className =
     tab === 'addresses'
       ? 'admin-list'
-      : tab === 'stats'
+      : tab === 'stats' || tab === 'visits'
         ? 'admin-list admin-stats'
         : tab === 'materials'
           ? 'admin-list admin-materials'
@@ -474,9 +481,11 @@ function setTab(tab) {
           ? 'Сообщения'
           : tab === 'stats'
             ? 'Сводка'
-            : tab === 'materials'
-              ? 'Материалы'
-              : 'Адреса';
+            : tab === 'visits'
+              ? 'Посещения'
+              : tab === 'materials'
+                ? 'Материалы'
+                : 'Адреса';
   els.resultsInfo.hidden = true;
   if (tab === 'materials') {
     renderPanel();
@@ -497,6 +506,10 @@ function setTab(tab) {
   }
   if (tab === 'stats' && !state.stats) {
     loadStats();
+    return;
+  }
+  if (tab === 'visits' && !state.visits) {
+    loadVisits();
     return;
   }
   renderPanel();
@@ -531,6 +544,7 @@ function renderPanel() {
   else if (state.tab === 'deleted') renderDeleted();
   else if (state.tab === 'feedback') renderFeedback();
   else if (state.tab === 'stats') renderStats();
+  else if (state.tab === 'visits') renderVisits();
   else if (state.tab === 'materials') renderMaterials();
   else renderAddresses();
 }
@@ -1038,6 +1052,174 @@ function buildStatsView(stats) {
     citiesCard.appendChild(citiesList);
     container.appendChild(citiesCard);
   }
+
+  return container;
+}
+
+/* ---------- Посещения сайта ---------- */
+
+async function loadVisits() {
+  state.visitsLoading = true;
+  state.visitsError = false;
+  els.summary.textContent = 'Загрузка…';
+  els.list.replaceChildren();
+  els.list.hidden = false;
+  els.empty.hidden = true;
+  els.emptyAction.hidden = true;
+  els.resultsInfo.hidden = true;
+  try {
+    const result = await callRpc('admin_visits', { p_password: state.password });
+    if (result === null) {
+      state.visitsLoading = false;
+      leavePanel('Сессия устарела — войдите заново.');
+      return;
+    }
+    if (!result || typeof result !== 'object') throw new Error('Неожиданный ответ общей базы');
+    state.visits = result;
+    state.visitsLoading = false;
+    state.visitsError = false;
+    if (state.tab === 'visits') renderPanel();
+  } catch (error) {
+    console.error('Не удалось загрузить посещения:', error);
+    state.visitsLoading = false;
+    state.visitsError = true;
+    if (state.tab === 'visits') renderPanel();
+  }
+}
+
+function renderVisits() {
+  if (state.visitsLoading) {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    return;
+  }
+
+  if (state.visitsError || !state.visits) {
+    els.summary.textContent = '';
+    els.list.replaceChildren();
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Не удалось загрузить посещения';
+    els.emptyText.textContent = 'Проверьте подключение к интернету и попробуйте ещё раз.';
+    els.emptyAction.textContent = 'Повторить';
+    els.emptyAction.hidden = false;
+    els.empty.hidden = false;
+    return;
+  }
+
+  const visits = state.visits;
+  const total = Math.max(0, Number(visits.total) || 0);
+  const today = Math.max(0, Number(visits.today) || 0);
+  const week = Math.max(0, Number(visits.week) || 0);
+  const month = Math.max(0, Number(visits.month) || 0);
+  els.summary.textContent = `Всего посещений: ${total} · сегодня: ${today}`;
+  els.list.replaceChildren();
+
+  if (total === 0) {
+    els.list.hidden = true;
+    els.emptyTitle.textContent = 'Посещений пока нет';
+    els.emptyText.textContent = 'Когда посетители откроют сайт, здесь появится статистика посещений.';
+    els.emptyAction.hidden = true;
+    els.empty.hidden = false;
+    return;
+  }
+
+  const days = (Array.isArray(visits.days) ? visits.days : [])
+    .filter(
+      (entry) =>
+        entry && typeof entry.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.day),
+    )
+    .map((entry) => ({ day: entry.day, visits: Math.max(0, Number(entry.visits) || 0) }));
+
+  els.empty.hidden = true;
+  els.list.hidden = false;
+  els.list.appendChild(buildVisitsView({ total, today, week, month, days }));
+}
+
+function buildVisitsView(visits) {
+  const container = document.createElement('div');
+  container.className = 'admin-stats-grid';
+
+  const days = visits.days.slice(-14);
+  const maxVisits = Math.max(1, ...days.map((entry) => entry.visits));
+  const periodLabel = `За ${days.length} ${plural(days.length, 'день', 'дня', 'дней')}`;
+
+  const chartCard = document.createElement('section');
+  chartCard.className = 'admin-stats-card';
+  const chartTitle = document.createElement('h2');
+  chartTitle.className = 'admin-stats-title';
+  chartTitle.textContent = 'Посещения сайта';
+  chartCard.appendChild(chartTitle);
+
+  const chart = document.createElement('div');
+  chart.className = 'admin-chart admin-chart--visits';
+  chart.setAttribute('role', 'img');
+  chart.setAttribute('aria-label', `График посещений сайта: ${periodLabel.toLowerCase()}`);
+
+  let periodTotal = 0;
+  for (const entry of days) {
+    periodTotal += entry.visits;
+    const col = document.createElement('div');
+    col.className = 'admin-chart-col';
+    const label = `${formatDateOnly(entry.day)} · Посещений: ${entry.visits}`;
+    col.title = label;
+    col.setAttribute('aria-label', label);
+
+    const value = document.createElement('span');
+    value.className = 'admin-chart-value';
+    value.textContent = String(entry.visits);
+
+    const barWrap = document.createElement('div');
+    barWrap.className = 'admin-chart-bar-wrap';
+    const bar = document.createElement('div');
+    bar.className = 'admin-chart-bar';
+    bar.style.height = `${Math.max(4, Math.round((entry.visits / maxVisits) * 100))}%`;
+    barWrap.appendChild(bar);
+
+    const date = document.createElement('span');
+    date.className = 'admin-chart-date';
+    date.textContent = entry.day.slice(8, 10);
+
+    col.append(value, barWrap, date);
+    chart.appendChild(col);
+  }
+  chartCard.appendChild(chart);
+
+  const totals = document.createElement('p');
+  totals.className = 'admin-stats-total';
+  const average = days.length > 0 ? Math.round((periodTotal / days.length) * 10) / 10 : 0;
+  const averageText = Number.isInteger(average)
+    ? String(average)
+    : average.toFixed(1).replace('.', ',');
+  totals.textContent = `${periodLabel}: ${periodTotal} · в среднем в день: ${averageText}`;
+  chartCard.appendChild(totals);
+  container.appendChild(chartCard);
+
+  const totalsCard = document.createElement('section');
+  totalsCard.className = 'admin-stats-card';
+  const totalsTitle = document.createElement('h2');
+  totalsTitle.className = 'admin-stats-title';
+  totalsTitle.textContent = 'Итоги';
+  totalsCard.appendChild(totalsTitle);
+  const list = document.createElement('ul');
+  list.className = 'admin-stats-list';
+  for (const [label, value] of [
+    ['Сегодня', visits.today],
+    ['За 7 дней', visits.week],
+    ['За 30 дней', visits.month],
+    ['За всё время', visits.total],
+  ]) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = label;
+    const amount = document.createElement('span');
+    amount.textContent = String(value);
+    li.append(name, amount);
+    list.appendChild(li);
+  }
+  totalsCard.appendChild(list);
+  container.appendChild(totalsCard);
 
   return container;
 }

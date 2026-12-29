@@ -287,6 +287,15 @@ async function setupAdminMock(page, options = {}) {
         },
       );
     }
+    if (pathname.endsWith('/rpc/admin_visits')) {
+      const body = JSON.parse(request.postData());
+      rpcCalls.push({ name: 'admin_visits', body });
+      if (body.p_password !== ADMIN_PASSWORD) return respond(200, null);
+      return respond(
+        200,
+        options.visits || { total: 0, today: 0, week: 0, month: 0, days: [] },
+      );
+    }
     if (request.method() === 'GET') return respond(200, rows);
     return respond(404, { message: 'not found' });
   });
@@ -852,6 +861,54 @@ test.describe('Садака — админ-панель', () => {
     expect(importCall.body.p_data.addresses).toHaveLength(1);
     expect(importCall.body.p_data.archive).toHaveLength(1);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('статистика посещений сайта', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const pad = (n) => String(n).padStart(2, '0');
+    const days = Array.from({ length: 30 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 11, 1 + index));
+      return {
+        day: `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`,
+        visits: index === 29 ? 7 : index === 28 ? 3 : index === 27 ? 2 : 0,
+      };
+    });
+    const { rpcCalls } = await setupAdminMock(page, {
+      visits: { total: 52, today: 7, week: 20, month: 30, days },
+    });
+
+    await login(page);
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Посещения' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Посещения');
+    await expect(page.locator('#admin-summary')).toHaveText('Всего посещений: 52 · сегодня: 7');
+    await expect(page.locator('#admin-toolbar')).toBeHidden();
+    await expect(page.locator('#admin-export')).toBeHidden();
+    await expect(page.locator('#admin-backup')).toBeHidden();
+    await expect(page.locator('#admin-stale-filter')).toBeHidden();
+
+    const chart = page.locator('.admin-chart--visits');
+    await expect(chart.locator('.admin-chart-col')).toHaveCount(14);
+    await expect(chart.locator('.admin-chart-value').last()).toHaveText('7');
+    await expect(page.locator('.admin-stats-total')).toHaveText(
+      'За 14 дней: 12 · в среднем в день: 0,9',
+    );
+    const totals = page.locator('.admin-stats-list li');
+    await expect(totals.filter({ hasText: 'Сегодня' })).toContainText('7');
+    await expect(totals.filter({ hasText: 'За 7 дней' })).toContainText('20');
+    await expect(totals.filter({ hasText: 'За 30 дней' })).toContainText('30');
+    await expect(totals.filter({ hasText: 'За всё время' })).toContainText('52');
+
+    const visitCall = rpcCalls.find((call) => call.name === 'admin_visits');
+    expect(visitCall.body.p_password).toBe(ADMIN_PASSWORD);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
   });
 

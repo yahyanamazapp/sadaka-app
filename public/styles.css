@@ -3054,6 +3054,15 @@ dialog.sheet::backdrop {
   align-items: end;
 }
 
+.admin-chart--visits {
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.admin-chart--visits .admin-chart-value {
+  font-size: 10px;
+}
+
 .admin-chart-col {
   display: flex;
   flex-direction: column;
