@@ -4374,6 +4374,98 @@ dialog.sheet::backdrop {
   }
 }
 
+/* Мои данные */
+
+.my-data-intro {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.my-data-counts {
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.my-data-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.my-data-actions .button {
+  width: 100%;
+}
+
+.my-data-hint {
+  margin-top: 12px;
+}
+
+.my-data-confirm {
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.my-data-confirm-text {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.my-data-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.my-data-confirm-actions .button {
+  flex: 1 1 auto;
+}
+
+.my-data-error {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.my-data-foot {
+  justify-content: stretch;
+}
+
+.my-data-foot .button {
+  flex: 1 1 auto;
+}
+
+@media (min-width: 560px) {
+  .my-data-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media screen {
+  html[data-font="large"] .my-data-intro {
+    font-size: 17px;
+  }
+
+  html[data-font="large"] .my-data-counts {
+    font-size: 16.5px;
+  }
+
+  html[data-font="large"] .my-data-confirm-text {
+    font-size: 16.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

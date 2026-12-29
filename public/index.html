@@ -378,6 +378,7 @@
         <nav class="footer-nav" aria-label="Разделы сайта">
           <button class="footer-link" type="button" data-footer-add>Добавить адрес</button>
           <a class="footer-link" href="help.html">Как помочь</a>
+          <button class="footer-link" type="button" id="my-data-open">Мои данные</button>
           <button class="footer-link" type="button" data-footer-theme>Тема оформления</button>
           <button class="footer-link" type="button" id="feedback-open" data-footer-feedback hidden>Написать администратору</button>
           <a class="footer-link" href="terms.html">Пользовательское соглашение</a>
@@ -567,6 +568,41 @@
         <h3>Пока нет избранных адресов</h3>
         <p>Нажмите «В избранное» на карточке — адрес сохранится на этом устройстве.</p>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Мои данные -->
+  <dialog class="sheet sheet--compact" id="my-data-dialog" aria-labelledby="my-data-dialog-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">На этом устройстве</p>
+        <h2 class="sheet-title" id="my-data-dialog-title">Мои данные</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <p class="my-data-intro">Заметки к адресам и избранные адреса хранятся только на этом устройстве. Скачайте файл, чтобы сохранить копию или перенести их на другое устройство.</p>
+      <p class="my-data-counts" id="my-data-counts">Заметок: 0 · В избранном: 0</p>
+      <div class="my-data-actions">
+        <button class="button button--primary" id="my-data-download" type="button">Скачать файл</button>
+        <button class="button button--outline" id="my-data-upload" type="button">Загрузить файл</button>
+      </div>
+      <input class="visually-hidden" id="my-data-file" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true">
+      <p class="hint my-data-hint">Файл содержит только ваши заметки и избранные адреса. Общая база, тема и выбранный город не меняются; всё работает без интернета.</p>
+      <div class="my-data-confirm" id="my-data-confirm" hidden>
+        <p class="my-data-confirm-text" id="my-data-confirm-text" role="status"></p>
+        <div class="my-data-confirm-actions">
+          <button class="button button--ghost button--sm" id="my-data-cancel" type="button">Отмена</button>
+          <button class="button button--primary button--sm" id="my-data-apply" type="button">Заменить</button>
+        </div>
+      </div>
+      <p class="form-error my-data-error" id="my-data-error" role="alert" hidden></p>
+    </div>
+    <div class="sheet-foot my-data-foot">
+      <button class="button button--ghost" type="button" data-close-dialog>Закрыть</button>
     </div>
   </dialog>
 

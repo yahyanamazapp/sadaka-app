@@ -1419,4 +1419,201 @@ test.describe('Садака — версия для GitHub Pages без обще
 
     expect(errors).toEqual([]);
   });
+
+  test('«Мои данные»: скачивание, проверка формата и замена заметок и избранного', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = new Date().toISOString();
+    const addressA = {
+      id: 'local-data-a',
+      city: 'Сунжа',
+      address: 'ул. Данных, 1',
+      who: 'Семья с заметкой',
+      category: 'food',
+      description: 'Нужны продукты для семьи.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      confirmedAt: '',
+      verifiedAt: '',
+      createdAt: now,
+    };
+    const addressB = {
+      ...addressA,
+      id: 'local-data-b',
+      address: 'ул. Вторая, 2',
+      who: 'Второй адрес',
+      category: 'clothing',
+      description: 'Нужна одежда для детей.',
+    };
+    const addressC = {
+      ...addressA,
+      id: 'local-data-c',
+      city: 'Назрань',
+      address: 'ул. Импортная, 3',
+      who: 'Импортированный адрес',
+      category: 'medicine',
+      description: 'Нужны лекарства.',
+    };
+    const initialNotes = { 'local-data-a': 'Старая заметка' };
+    await page.addInitScript(
+      ({ addresses, favorites, notes }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(addresses));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(notes));
+        window.localStorage.setItem('sadaka.theme', 'dark');
+        window.localStorage.setItem('sadaka.city', 'Сунжа');
+        window.localStorage.setItem('sadaka.sort.v1', 'new');
+      },
+      { addresses: [addressA, addressB], favorites: [addressA, addressB], notes: initialNotes },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    const cardA = page.locator('#cards .card', { hasText: 'ул. Данных, 1' });
+    const cardB = page.locator('#cards .card', { hasText: 'ул. Вторая, 2' });
+    await expect(cardA.locator('[data-slot="note-text"]')).toHaveText('Старая заметка');
+    await expect(page.locator('#favorites-count')).toHaveText('2');
+    await expect(page.locator('.site-footer').getByRole('link', { name: 'Как помочь' })).toBeVisible();
+    const openButton = page.locator('#my-data-open');
+    await expect(openButton).toHaveText('Мои данные');
+
+    const beforeSettings = await page.evaluate(() => ({
+      theme: localStorage.getItem('sadaka.theme'),
+      city: localStorage.getItem('sadaka.city'),
+      sort: localStorage.getItem('sadaka.sort.v1'),
+      largeFont: localStorage.getItem('sadaka.largeFont'),
+      addresses: JSON.parse(localStorage.getItem('sadaka.localAddresses.v1')).map((item) => item.id),
+    }));
+
+    await openButton.click();
+    const dialog = page.locator('#my-data-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Мои данные' })).toBeVisible();
+    await expect(dialog).toContainText('хранятся только на этом устройстве');
+    await expect(dialog.locator('#my-data-counts')).toHaveText('Заметок: 1 · В избранном: 2');
+    await expect(dialog.locator('#my-data-download')).toHaveText('Скачать файл');
+    await expect(dialog.locator('#my-data-upload')).toHaveText('Загрузить файл');
+    await expect(dialog.locator('#my-data-file')).toHaveAttribute('type', 'file');
+    await expect(dialog.locator('#my-data-file')).toHaveAttribute('accept', 'application/json,.json');
+    const closeButton = dialog.locator('.my-data-foot').getByRole('button', { name: 'Закрыть' });
+    await expect(closeButton).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await closeButton.click();
+    await expect(dialog).toBeHidden();
+    await openButton.click();
+    await expect(dialog).toBeVisible();
+
+    // Скачивание работает офлайн и содержит только заметки и избранное
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      dialog.locator('#my-data-download').click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^sadaka-my-data-\d{4}-\d{2}-\d{2}\.json$/);
+    const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+    expect(Object.keys(exported).sort()).toEqual(['favorites', 'notes']);
+    expect(exported.notes).toEqual(initialNotes);
+    expect(exported.favorites).toHaveLength(2);
+    expect(exported.favorites.map((item) => item.id)).toEqual(['local-data-a', 'local-data-b']);
+    expect(exported.favorites[0]).toMatchObject({
+      id: 'local-data-a',
+      city: 'Сунжа',
+      address: 'ул. Данных, 1',
+      who: 'Семья с заметкой',
+      category: 'food',
+      hidden: false,
+    });
+
+    // Файл неверного формата не заменяет данные
+    await dialog.locator('#my-data-file').setInputFiles({
+      name: 'bad.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ notes: { 'local-data-a': 'Без избранного' } })),
+    });
+    await expect(dialog.locator('#my-data-error')).toBeVisible();
+    await expect(dialog.locator('#my-data-confirm')).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual(
+      initialNotes,
+    );
+
+    // Подтверждение и замена только заметок и избранного
+    const imported = {
+      notes: {
+        'local-data-a': 'Новая заметка из файла',
+        'local-data-b': 'Вторая заметка',
+      },
+      favorites: [addressC],
+    };
+    await dialog.locator('#my-data-file').setInputFiles({
+      name: 'sadaka-my-data.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(imported)),
+    });
+    await expect(dialog.locator('#my-data-error')).toBeHidden();
+    await expect(dialog.locator('#my-data-confirm')).toBeVisible();
+    await expect(dialog.locator('#my-data-confirm-text')).toHaveText(
+      'Заменить: 2 заметок, 1 адресов в избранном',
+    );
+    await expect(cardA.locator('[data-slot="note-text"]')).toHaveText('Старая заметка');
+    await expect(page.locator('#favorites-count')).toHaveText('2');
+
+    await dialog.locator('#my-data-apply').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Личные данные загружены');
+    await expect(cardA.locator('[data-slot="note-text"]')).toHaveText('Новая заметка из файла');
+    await expect(cardB.locator('[data-slot="note-text"]')).toHaveText('Вторая заметка');
+    await expect(page.locator('#favorites-count')).toHaveText('1');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sadaka.notes.v1')))).toEqual(
+      imported.notes,
+    );
+    const storedFavorites = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('sadaka.favorites.v1')),
+    );
+    expect(storedFavorites).toHaveLength(1);
+    expect(storedFavorites[0]).toMatchObject({
+      id: 'local-data-c',
+      city: 'Назрань',
+      address: 'ул. Импортная, 3',
+      who: 'Импортированный адрес',
+      category: 'medicine',
+      hidden: false,
+    });
+
+    await page.locator('#favorites-open').click();
+    const favoritesDialog = page.locator('#favorites-dialog');
+    await expect(favoritesDialog).toBeVisible();
+    await expect(favoritesDialog.locator('.favorite-item')).toHaveCount(1);
+    await expect(favoritesDialog.locator('.favorite-item')).toContainText('Импортированный адрес');
+    await expect(favoritesDialog.locator('.favorite-item')).toContainText('ул. Импортная, 3');
+    await expect(favoritesDialog.locator('.favorite-item')).not.toContainText('Семья с заметкой');
+    await page.keyboard.press('Escape');
+    await expect(favoritesDialog).toBeHidden();
+
+    const afterSettings = await page.evaluate(() => ({
+      theme: localStorage.getItem('sadaka.theme'),
+      city: localStorage.getItem('sadaka.city'),
+      sort: localStorage.getItem('sadaka.sort.v1'),
+      largeFont: localStorage.getItem('sadaka.largeFont'),
+      addresses: JSON.parse(localStorage.getItem('sadaka.localAddresses.v1')).map((item) => item.id),
+    }));
+    expect(afterSettings).toEqual(beforeSettings);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('#sort-select')).toHaveValue('new');
+    await expect(page.locator('#mobile-city-name')).toHaveText('Сунжа');
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
 });

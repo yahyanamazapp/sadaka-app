@@ -589,8 +589,10 @@ function readFavorites() {
 function saveFavorites() {
   try {
     window.localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(state.favorites));
+    return true;
   } catch {
     // localStorage может быть недоступен — избранное просто не сохранится
+    return false;
   }
 }
 
@@ -2574,7 +2576,7 @@ function imageCanvasToBlob(callback) {
   }
 }
 
-function downloadImageBlob(blob, name) {
+function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -2593,7 +2595,7 @@ function downloadAddressImage() {
       showImageError('Не удалось создать PNG. Попробуйте ещё раз.');
       return;
     }
-    downloadImageBlob(blob, imageFileName());
+    downloadBlob(blob, imageFileName());
   });
 }
 
@@ -2629,7 +2631,7 @@ function shareAddressImage() {
         if (error && error.name === 'AbortError') return;
       }
     }
-    downloadImageBlob(blob, name);
+    downloadBlob(blob, name);
   });
 }
 
@@ -2890,6 +2892,146 @@ function deleteCurrentNote() {
   render();
   if (els.favoritesDialog.open) renderFavorites();
   showToast('Заметка удалена');
+}
+
+/* ---------- Мои данные ---------- */
+
+let pendingMyDataImport = null;
+
+function myDataSnapshot() {
+  const favorites = state.favorites
+    .map((item) => normalizeAddress({ ...item, hidden: false }))
+    .filter(Boolean);
+  return { notes: { ...state.notes }, favorites };
+}
+
+function myDataFileName() {
+  return `sadaka-my-data-${todayDateString()}.json`;
+}
+
+function updateMyDataCounts() {
+  els.myDataCounts.textContent = `Заметок: ${Object.keys(state.notes).length} · В избранном: ${state.favorites.length}`;
+}
+
+function clearMyDataMessage() {
+  els.myDataError.textContent = '';
+  els.myDataError.hidden = true;
+}
+
+function showMyDataError(message) {
+  els.myDataError.textContent = message;
+  els.myDataError.hidden = false;
+}
+
+function hideMyDataConfirm() {
+  pendingMyDataImport = null;
+  els.myDataConfirm.hidden = true;
+  els.myDataConfirmText.textContent = '';
+}
+
+function openMyDataDialog() {
+  hideMyDataConfirm();
+  clearMyDataMessage();
+  els.myDataFile.value = '';
+  updateMyDataCounts();
+  openDialog(els.myDataDialog);
+}
+
+function downloadMyData() {
+  clearMyDataMessage();
+  const content = `${JSON.stringify(myDataSnapshot(), null, 2)}\n`;
+  downloadBlob(new Blob([content], { type: 'application/json' }), myDataFileName());
+  showToast('Файл с личными данными скачан');
+}
+
+function readMyDataFile(file) {
+  if (file && typeof file.text === 'function') return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать файл'));
+    reader.readAsText(file);
+  });
+}
+
+function parseMyDataFile(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (!data.notes || typeof data.notes !== 'object' || Array.isArray(data.notes)) return null;
+  if (!Array.isArray(data.favorites)) return null;
+  const notes = {};
+  for (const [id, value] of Object.entries(data.notes)) {
+    if (!id || typeof value !== 'string') return null;
+    const text = value.trim().slice(0, NOTE_MAX_LENGTH);
+    if (text) notes[id] = text;
+  }
+  const favorites = [];
+  const seen = new Set();
+  for (const entry of data.favorites) {
+    const item = normalizeAddress(entry);
+    if (!item) return null;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    favorites.push({ ...item, hidden: false });
+  }
+  return { notes, favorites };
+}
+
+async function handleMyDataFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  hideMyDataConfirm();
+  clearMyDataMessage();
+  try {
+    const text = await readMyDataFile(file);
+    const parsed = parseMyDataFile(text);
+    if (!parsed) {
+      showMyDataError('Не удалось прочитать файл. Нужен файл, скачанный в разделе «Мои данные».');
+      return;
+    }
+    pendingMyDataImport = parsed;
+    els.myDataConfirmText.textContent = `Заменить: ${Object.keys(parsed.notes).length} заметок, ${parsed.favorites.length} адресов в избранном`;
+    els.myDataConfirm.hidden = false;
+  } catch {
+    showMyDataError('Не удалось прочитать файл. Попробуйте ещё раз.');
+  } finally {
+    els.myDataFile.value = '';
+  }
+}
+
+function applyMyDataImport() {
+  if (!pendingMyDataImport) return;
+  const imported = pendingMyDataImport;
+  const previousNotes = state.notes;
+  const previousFavorites = state.favorites;
+  state.notes = { ...imported.notes };
+  state.favorites = imported.favorites
+    .map((item) => normalizeAddress({ ...item, hidden: false }))
+    .filter(Boolean);
+  if (!saveNotes() || !saveFavorites()) {
+    state.notes = previousNotes;
+    state.favorites = previousFavorites;
+    saveNotes();
+    saveFavorites();
+    showMyDataError('Не удалось сохранить данные на этом устройстве.');
+    return;
+  }
+  pendingMyDataImport = null;
+  els.myDataConfirm.hidden = true;
+  closeDialog(els.myDataDialog);
+  render();
+  if (els.favoritesDialog.open) renderFavorites();
+  showToast('Личные данные загружены');
+}
+
+function cancelMyDataImport() {
+  hideMyDataConfirm();
+  clearMyDataMessage();
 }
 
 /* ---------- Актуальность адреса ---------- */
@@ -3362,6 +3504,7 @@ function allDialogs() {
     els.favoritesDialog,
     els.reportDialog,
     els.noteDialog,
+    els.myDataDialog,
     els.feedbackDialog,
     els.imageDialog,
     els.addDialog,
@@ -3958,6 +4101,17 @@ function bindEvents() {
   els.noteDialog.addEventListener('close', () => {
     state.noteTarget = null;
   });
+  els.myDataOpen.addEventListener('click', () => openMyDataDialog());
+  els.myDataDownload.addEventListener('click', () => downloadMyData());
+  els.myDataUpload.addEventListener('click', () => els.myDataFile.click());
+  els.myDataFile.addEventListener('change', handleMyDataFile);
+  els.myDataCancel.addEventListener('click', cancelMyDataImport);
+  els.myDataApply.addEventListener('click', applyMyDataImport);
+  els.myDataDialog.addEventListener('close', () => {
+    hideMyDataConfirm();
+    clearMyDataMessage();
+    els.myDataFile.value = '';
+  });
   els.feedbackOpen.addEventListener('click', () => openFeedbackDialog());
   els.imageDialog.addEventListener('change', (event) => {
     const target = event.target;
@@ -4149,6 +4303,17 @@ function cacheElements() {
     'favorites-dialog',
     'favorites-list',
     'favorites-empty',
+    'my-data-open',
+    'my-data-dialog',
+    'my-data-counts',
+    'my-data-download',
+    'my-data-upload',
+    'my-data-file',
+    'my-data-confirm',
+    'my-data-confirm-text',
+    'my-data-cancel',
+    'my-data-apply',
+    'my-data-error',
     'report-dialog',
     'report-form',
     'report-address',
