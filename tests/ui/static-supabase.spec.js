@@ -293,6 +293,7 @@ test.describe('Садака — GitHub Pages с общей базой Supabase',
       category: 'medicine',
       description: 'Нужны лекарства на месяц по назначению врача.',
       contact: '+7 (900) 000-00-08',
+      needed_until: null,
     });
 
     // После перезагрузки общий адрес приходит из базы
