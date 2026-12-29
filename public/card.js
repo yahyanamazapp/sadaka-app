@@ -245,8 +245,9 @@
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(CONTENT.steps[i].n, x, top + 48);
       ctx.restore();
-      drawParagraph(CONTENT.steps[i].text, x, top + 88, colW, 33, font(24, 500, SANS), p.soft);
+      drawParagraph(CONTENT.steps[i].text, x, top + 88, colW, 32, font(23, 500, SANS), p.soft);
     }
+    line(M, top + 146, M + width, top + 146, p.line, 1.25);
   }
 
   function drawStepsRows(M, width, top, p) {
@@ -323,12 +324,12 @@
     var stepsTop = whatText.nextBaseline + 34;
     drawStepsColumns(M, C, stepsTop, p);
 
-    var whyLabelY = stepsTop + 152;
+    var whyLabelY = stepsTop + 190;
     drawSectionLabel(CONTENT.whyLabel, M, whyLabelY, C, p);
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 54, C, 45, font(32, 500, SANS), p.soft);
 
-    var qrTop = whyText.nextBaseline + 36;
-    drawQrBlock(M, C, qrTop, p, 214);
+    var qrTop = whyText.nextBaseline + 40;
+    drawQrBlock(M, C, qrTop, p, 220);
   }
 
   function drawStory(p) {
@@ -342,7 +343,7 @@
       rightSize: 16, rightTracking: 3, ruleGap: 146
     });
 
-    drawTracked(CONTENT.eyebrow, M, 306, 5, font(20, 700, SANS), p.muted, 'left');
+    drawTracked(CONTENT.eyebrow, M, 314, 5, font(20, 700, SANS), p.muted, 'left');
 
     var titleSize = fitFont(CONTENT.title, C, 126, 88, 700, SERIF);
     ctx.save();
@@ -350,25 +351,25 @@
     ctx.fillStyle = p.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(CONTENT.title, M - 5, 446);
+    ctx.fillText(CONTENT.title, M - 5, 456);
     ctx.restore();
 
-    var lead = drawParagraph(CONTENT.lead, M, 522, C, 52, font(36, 500, SANS), p.soft);
+    var lead = drawParagraph(CONTENT.lead, M, 534, C, 52, font(36, 500, SANS), p.soft);
 
-    var whatLabelY = lead.nextBaseline + 40;
+    var whatLabelY = lead.nextBaseline + 48;
     drawSectionLabel(CONTENT.whatLabel, M, whatLabelY, C, p);
     var whatText = drawParagraph(CONTENT.whatText, M, whatLabelY + 62, C, 52, font(36, 500, SANS), p.soft);
 
-    var stepsTop = whatText.nextBaseline + 40;
+    var stepsTop = whatText.nextBaseline + 48;
     drawStepsRows(M, C, stepsTop, p);
     var afterSteps = stepsTop + 108 * CONTENT.steps.length;
 
-    var whyLabelY = afterSteps + 46;
+    var whyLabelY = afterSteps + 50;
     drawSectionLabel(CONTENT.whyLabel, M, whyLabelY, C, p);
     var whyText = drawParagraph(CONTENT.whyText, M, whyLabelY + 62, C, 52, font(36, 500, SANS), p.soft);
 
-    var qrTop = whyText.nextBaseline + 42;
-    drawQrBlock(M, C, qrTop, p, 250);
+    var qrTop = whyText.nextBaseline + 44;
+    drawQrBlock(M, C, qrTop, p, 256);
   }
 
   function drawCard() {
