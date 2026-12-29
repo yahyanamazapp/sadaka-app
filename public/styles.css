@@ -2142,6 +2142,20 @@ dialog.sheet::backdrop {
   color: var(--muted);
 }
 
+.favorite-item-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.favorite-item .card-confirmed,
+.favorite-item .card-verified {
+  margin-top: 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
 .favorite-item-needed {
   display: flex;
   flex-wrap: wrap;

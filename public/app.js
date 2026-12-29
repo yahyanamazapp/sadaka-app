@@ -3082,6 +3082,25 @@ function renderFavorites() {
     actions.appendChild(go);
 
     node.append(head, address);
+    const flags = [];
+    if (isStaleAddress(item)) {
+      const stale = document.createElement('span');
+      stale.className = 'badge-stale';
+      stale.textContent = 'Давно не подтверждался';
+      flags.push(stale);
+    }
+    if (isSoonArchive(item)) {
+      const soon = document.createElement('span');
+      soon.className = 'badge-stale';
+      soon.textContent = 'Скоро в архив — подтвердите адрес';
+      flags.push(soon);
+    }
+    if (flags.length > 0) {
+      const badges = document.createElement('div');
+      badges.className = 'favorite-item-flags';
+      badges.append(...flags);
+      node.appendChild(badges);
+    }
     if (getAddressNote(item.id)) {
       const noteMark = document.createElement('button');
       noteMark.type = 'button';
@@ -3109,6 +3128,26 @@ function renderFavorites() {
         neededWrap.appendChild(expired);
       }
       node.appendChild(neededWrap);
+    }
+    const confirmedText = formatConfirmedText(item);
+    if (confirmedText) {
+      const confirmed = document.createElement('p');
+      confirmed.className = 'card-confirmed favorite-item-confirmed';
+      confirmed.append(
+        createIcon('#i-calendar', 'icon icon--sm'),
+        document.createTextNode(confirmedText),
+      );
+      node.appendChild(confirmed);
+    }
+    const verifiedText = formatVerifiedText(item);
+    if (verifiedText) {
+      const verified = document.createElement('p');
+      verified.className = 'card-verified favorite-item-verified';
+      verified.append(
+        createIcon('#i-shield', 'icon icon--sm'),
+        document.createTextNode(verifiedText),
+      );
+      node.appendChild(verified);
     }
     node.append(meta, actions);
     fragment.appendChild(node);

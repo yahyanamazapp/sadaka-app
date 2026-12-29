@@ -2947,6 +2947,130 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(errors).toEqual([]);
   });
 
+  test('отметки проверки и подтверждения в избранном офлайн', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const now = new Date();
+    const todayAtNoon = new Date(now);
+    todayAtNoon.setHours(12, 0, 0, 0);
+    const day = 86400000;
+    const verifiedIso = new Date(now.getTime() - 2 * day).toISOString();
+    const staleIso = new Date(now.getTime() - 35 * day).toISOString();
+    const soonIso = new Date(now.getTime() - 50 * day).toISOString();
+    const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const verifiedText = `Проверен администратором · ${dateFormatter.format(
+      new Date(verifiedIso),
+    )}`;
+    const staleConfirmedText = `Подтверждён ${dateFormatter.format(new Date(staleIso))}`;
+    const soonConfirmedText = `Подтверждён ${dateFormatter.format(new Date(soonIso))}`;
+    const base = {
+      city: 'Сунжа',
+      category: 'food',
+      description: 'Нужны продукты для семьи на неделю.',
+      contact: '',
+      isDemo: false,
+      helpDone: false,
+      hidden: false,
+      neededUntil: '',
+      createdAt: todayAtNoon.toISOString(),
+    };
+    const addressVerified = {
+      ...base,
+      id: 'fav-check-verified',
+      address: 'ул. Проверенная, 1',
+      who: 'Проверенный избранный',
+      confirmedAt: todayAtNoon.toISOString(),
+      verifiedAt: verifiedIso,
+    };
+    const addressStale = {
+      ...base,
+      id: 'fav-check-stale',
+      address: 'ул. Старая, 2',
+      who: 'Давно не подтверждённый',
+      confirmedAt: staleIso,
+      verifiedAt: '',
+      createdAt: staleIso,
+    };
+    const addressSoon = {
+      ...base,
+      id: 'fav-check-soon',
+      address: 'ул. Архивная, 3',
+      who: 'Скоро в архив',
+      confirmedAt: soonIso,
+      verifiedAt: '',
+      createdAt: soonIso,
+    };
+    const notes = { 'fav-check-verified': 'Заметка проверенного' };
+    await page.addInitScript(
+      ({ rows, favorites, noteMap }) => {
+        window.localStorage.setItem('sadaka.localAddresses.v1', JSON.stringify(rows));
+        window.localStorage.setItem('sadaka.favorites.v1', JSON.stringify(favorites));
+        window.localStorage.setItem('sadaka.notes.v1', JSON.stringify(noteMap));
+      },
+      {
+        rows: [addressVerified, addressStale, addressSoon],
+        favorites: [addressVerified, addressStale, addressSoon],
+        noteMap: notes,
+      },
+    );
+
+    await page.goto(`/sadaka-app/?static=1&city=${encodeURIComponent('Сунжа')}`);
+    await expect(page.locator('#favorites-count')).toHaveText('3');
+    await context.setOffline(true);
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await page.locator('#favorites-open').click();
+    const favorites = page.locator('#favorites-dialog');
+    await expect(favorites).toBeVisible();
+    const verifiedItem = favorites.locator('.favorite-item', { hasText: 'ул. Проверенная, 1' });
+    const staleItem = favorites.locator('.favorite-item', { hasText: 'ул. Старая, 2' });
+    const soonItem = favorites.locator('.favorite-item', { hasText: 'ул. Архивная, 3' });
+
+    await expect(verifiedItem).toContainText(verifiedText);
+    await expect(verifiedItem).toContainText('Подтверждён сегодня');
+    await expect(verifiedItem.locator('.badge-stale')).toHaveCount(0);
+    await expect(verifiedItem.getByRole('button', { name: 'Моя заметка' })).toBeVisible();
+    await expect(staleItem).toContainText(staleConfirmedText);
+    await expect(staleItem.locator('.badge-stale')).toHaveCount(1);
+    await expect(staleItem.locator('.badge-stale')).toHaveText('Давно не подтверждался');
+    await expect(soonItem).toContainText(soonConfirmedText);
+    await expect(soonItem.locator('.badge-stale')).toHaveCount(2);
+    await expect(soonItem).toContainText('Давно не подтверждался');
+    await expect(soonItem).toContainText('Скоро в архив — подтвердите адрес');
+    await expect(soonItem).not.toContainText('Проверен администратором');
+
+    await page.locator('#favorites-search').fill('проверенный');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(1);
+    await expect(verifiedItem).toContainText(verifiedText);
+    await expect(verifiedItem).toContainText('Подтверждён сегодня');
+    const noteButton = verifiedItem.getByRole('button', { name: 'Моя заметка' });
+    await expect(noteButton).toBeVisible();
+    await noteButton.click();
+    const noteDialog = page.locator('#note-dialog');
+    await expect(noteDialog).toBeVisible();
+    await expect(noteDialog.locator('#note-text')).toHaveValue('Заметка проверенного');
+    await noteDialog.locator('[data-close-dialog]').first().click();
+    await expect(noteDialog).toBeHidden();
+    await expect(favorites).toBeVisible();
+    await page.locator('#favorites-search').fill('');
+    await expect(favorites.locator('.favorite-item')).toHaveCount(3);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await context.setOffline(false);
+    await expect(page.locator('#offline-bar')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('Яндекс Метрика подключается только при заданном номере счётчика', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
