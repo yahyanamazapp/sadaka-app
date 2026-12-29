@@ -215,7 +215,7 @@ test.describe('Садака — версия для GitHub Pages без обще
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  test('service worker кэширует оболочку и данные, офлайн-режим отключает действия', async ({ page }) => {
+  test('service worker кэширует оболочку и данные, офлайн-режим отключает действия', async ({ page, context }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 
@@ -270,6 +270,15 @@ test.describe('Садака — версия для GitHub Pages без обще
     });
     await expect(page.locator('#offline-bar')).toBeHidden();
     await expect(page.locator('#add-open')).toBeEnabled();
+
+    // Страница открывается без сети из кэша service worker
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Помощь рядом' })).toBeVisible();
+    await expect(page.locator('#offline-bar')).toBeVisible();
+    await expect(page.locator('#add-open')).toBeDisabled();
+    await expect(page.locator('#empty-title')).toHaveText('Пока нет адресов');
+    await context.setOffline(false);
 
     expect(errors).toEqual([]);
   });
