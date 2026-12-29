@@ -21,6 +21,8 @@ const outDir = path.join(root, '_site');
 const PUBLIC_FILES = [
   'index.html',
   'admin.html',
+  'card.html',
+  'card.js',
   'privacy.html',
   'terms.html',
   'styles.css',
@@ -43,6 +45,17 @@ fs.mkdirSync(path.join(outDir, 'data'), { recursive: true });
 
 for (const file of PUBLIC_FILES) {
   fs.copyFileSync(path.join(publicDir, file), path.join(outDir, file));
+}
+
+const publicVendor = path.join(publicDir, 'vendor');
+if (fs.existsSync(publicVendor)) {
+  fs.mkdirSync(path.join(outDir, 'vendor'), { recursive: true });
+  for (const file of fs.readdirSync(publicVendor)) {
+    const src = path.join(publicVendor, file);
+    if (fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, path.join(outDir, 'vendor', file));
+    }
+  }
 }
 
 const buildId = crypto
