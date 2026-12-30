@@ -1588,6 +1588,13 @@ test.describe('Садака — версия для GitHub Pages без обще
     await expect(cardA.locator('[data-slot="note-text"]')).toHaveText('Старая заметка');
     await expect(page.locator('#favorites-count')).toHaveText('2');
     await expect(page.locator('.site-footer').getByRole('link', { name: 'Как помочь' })).toBeVisible();
+    await expect(page.locator('.site-footer').getByRole('link', { name: 'Помощь Безликим' })).toBeVisible();
+    const bezlikieSection = page.locator('#bezlikie');
+    await expect(bezlikieSection.getByRole('heading', { name: 'Помощь Безликим' })).toBeVisible();
+    await expect(bezlikieSection.getByRole('link', { name: 'Открыть «Безликие»' })).toHaveAttribute(
+      'href',
+      'https://bezlikie.com/',
+    );
     const openButton = page.locator('#my-data-open');
     await expect(openButton).toHaveText('Мои данные');
 

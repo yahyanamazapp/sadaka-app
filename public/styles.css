@@ -477,7 +477,7 @@ main {
 .directory {
   display: flex;
   flex-direction: column;
-  padding-bottom: 72px;
+  padding-bottom: 40px;
 }
 
 /* Список городов (десктоп) */
@@ -1736,6 +1736,52 @@ dialog.sheet::backdrop {
   opacity: 1;
 }
 
+/* Помощь Безликим */
+
+.bezlikie-section {
+  padding-bottom: 64px;
+}
+
+.bezlikie-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 20px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.bezlikie-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bezlikie-text {
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.bezlikie-link {
+  flex: 0 0 auto;
+  white-space: normal;
+}
+
+@media (min-width: 760px) {
+  .bezlikie-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+    padding: 26px 28px;
+  }
+}
+
 /* Подвал */
 
 .site-footer {
@@ -2221,6 +2267,7 @@ dialog.sheet::backdrop {
   .site-footer,
   .hero,
   .directory,
+  .bezlikie-section,
   dialog,
   .toast {
     display: none !important;
@@ -4027,6 +4074,10 @@ dialog.sheet::backdrop {
   html[data-font="large"] .footer-note,
   html[data-font="large"] .footer-fine {
     font-size: 15px;
+  }
+
+  html[data-font="large"] .bezlikie-text {
+    font-size: 17px;
   }
 
   html[data-font="large"] .toast {

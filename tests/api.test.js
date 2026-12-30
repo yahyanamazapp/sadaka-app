@@ -271,6 +271,8 @@ test('статика отдаётся с корректными типами и 
   assert.match(html, /id="add-form"/);
   assert.match(html, /id="city-dialog"/);
   assert.match(html, /Города и сёла/);
+  assert.match(html, /Помощь Безликим/);
+  assert.match(html, /href="https:\/\/bezlikie\.com\/"/);
   assert.match(html, /rel="canonical" href="https:\/\/yahyanamazapp\.github\.io\/sadaka-app\/"/);
   assert.match(html, /type="application\/ld\+json"/);
   assert.match(html, /property="og:site_name"/);
