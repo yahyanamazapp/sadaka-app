@@ -35,6 +35,8 @@ const PUBLIC_FILES = [
   'mark.svg',
   'app-icon.svg',
   'sw.js',
+  'robots.txt',
+  'sitemap.xml',
 ];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();

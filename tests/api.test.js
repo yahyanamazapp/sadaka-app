@@ -271,7 +271,22 @@ test('статика отдаётся с корректными типами и 
   assert.match(html, /id="add-form"/);
   assert.match(html, /id="city-dialog"/);
   assert.match(html, /Города и сёла/);
+  assert.match(html, /rel="canonical" href="https:\/\/yahyanamazapp\.github\.io\/sadaka-app\/"/);
+  assert.match(html, /type="application\/ld\+json"/);
+  assert.match(html, /property="og:site_name"/);
   assert.doesNotMatch(html, /style="/);
+
+  const robots = await fetch(`${baseUrl}/robots.txt`);
+  assert.equal(robots.status, 200);
+  const robotsText = await robots.text();
+  assert.match(robotsText, /Allow: \//);
+  assert.match(robotsText, /Sitemap: https:\/\/yahyanamazapp\.github\.io\/sadaka-app\/sitemap\.xml/);
+
+  const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
+  assert.equal(sitemap.status, 200);
+  const sitemapText = await sitemap.text();
+  assert.match(sitemapText, /<loc>https:\/\/yahyanamazapp\.github\.io\/sadaka-app\/<\/loc>/);
+  assert.match(sitemapText, /help\.html/);
 
   const script = await fetch(`${baseUrl}/app.js`);
   assert.equal(script.status, 200);

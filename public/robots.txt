@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://yahyanamazapp.github.io/sadaka-app/sitemap.xml
