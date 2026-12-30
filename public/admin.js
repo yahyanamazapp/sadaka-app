@@ -299,9 +299,11 @@ async function enterPanel() {
   els.password.value = '';
   showLoginError('');
   updateFeedbackCount();
+  updateReportsCount();
   await runAutoArchive();
   await loadAddresses();
   loadFeedback({ background: true });
+  if (!state.reportsLoaded && !state.reportsLoading) loadReports({ background: true });
 }
 
 async function runAutoArchive() {
@@ -355,6 +357,7 @@ function resetTab() {
   els.title.textContent = 'Адреса';
   els.resultsInfo.hidden = true;
   updateFeedbackCount();
+  updateReportsCount();
 }
 
 function leavePanel(message) {
@@ -413,15 +416,17 @@ async function loadAddresses() {
   }
 }
 
-async function loadReports() {
+async function loadReports({ background = false } = {}) {
   state.reportsLoading = true;
   state.reportsError = false;
-  els.summary.textContent = 'Загрузка…';
-  els.list.replaceChildren();
-  els.list.hidden = false;
-  els.empty.hidden = true;
-  els.emptyAction.hidden = true;
-  els.resultsInfo.hidden = true;
+  if (!background && state.tab === 'reports') {
+    els.summary.textContent = 'Загрузка…';
+    els.list.replaceChildren();
+    els.list.hidden = false;
+    els.empty.hidden = true;
+    els.emptyAction.hidden = true;
+    els.resultsInfo.hidden = true;
+  }
   try {
     const result = await callRpc('admin_list_reports', { p_password: state.password });
     if (result === null) {
@@ -434,11 +439,13 @@ async function loadReports() {
     state.reportsLoaded = true;
     state.reportsError = false;
     state.reportsLoading = false;
+    updateReportsCount();
     if (state.tab === 'reports') renderPanel();
   } catch (error) {
-    console.error('Не удалось загрузить жалобы:', error);
     state.reportsLoading = false;
     state.reportsError = true;
+    if (background) console.warn('Не удалось загрузить жалобы:', error);
+    else console.error('Не удалось загрузить жалобы:', error);
     if (state.tab === 'reports') renderPanel();
   }
 }
@@ -520,7 +527,8 @@ function setTab(tab) {
     return;
   }
   if (tab === 'reports' && !state.reportsLoaded) {
-    loadReports();
+    if (state.reportsLoading) renderPanel();
+    else loadReports();
     return;
   }
   if (tab === 'deleted' && !state.archiveLoaded) {
@@ -743,6 +751,12 @@ function updateFeedbackCount() {
   const newCount = items.filter((item) => item.status === 'new').length;
   els.feedbackCount.hidden = newCount === 0;
   els.feedbackCount.textContent = newCount > 0 ? String(newCount) : '';
+}
+
+function updateReportsCount() {
+  const count = Array.isArray(state.reports) ? state.reports.length : 0;
+  els.reportsCount.hidden = count === 0;
+  els.reportsCount.textContent = count > 0 ? String(count) : '';
 }
 
 function mapFeedbackRow(row) {
@@ -2041,6 +2055,7 @@ async function toggleHidden(item) {
       return;
     }
     syncHidden(item.id, next);
+    updateReportsCount();
     renderPanel();
     showToast(next ? 'Адрес скрыт до проверки' : 'Адрес возвращён в список');
   } catch (error) {
@@ -2340,6 +2355,7 @@ async function confirmDelete() {
       if (Array.isArray(state.reports)) {
         state.reports = state.reports.filter((report) => report.id !== item.id);
       }
+      updateReportsCount();
       state.archiveLoaded = false;
       showToast('Адрес удалён');
     }
@@ -2707,6 +2723,7 @@ function cacheElements() {
   els.staleFilter = byId('admin-stale-filter');
   els.metrikaLink = byId('admin-metrika-link');
   els.feedbackCount = byId('admin-feedback-count');
+  els.reportsCount = byId('admin-reports-count');
   els.refresh = byId('admin-refresh');
   els.list = byId('admin-list');
   els.empty = byId('admin-empty');

@@ -626,6 +626,62 @@ test.describe('Садака — админ-панель', () => {
     expect(errors).toEqual([]);
   });
 
+  test('счётчик жалоб на вкладке админ-панели', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const reportRequests = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/rpc/admin_list_reports')) reportRequests.push(request.url());
+    });
+    await setupAdminMock(page);
+    await login(page);
+
+    // Жалобы загружаются в фоне при входе в панель, счётчик виден сразу
+    const reportsCount = page.locator('#admin-reports-count');
+    await expect(reportsCount).toBeVisible();
+    await expect(reportsCount).toHaveText('2');
+    await expect.poll(() => reportRequests.length).toBe(1);
+
+    await page.locator('#admin-tabs label.segmented-option', { hasText: 'Жалобы' }).click();
+    await expect(page.locator('#admin-panel-title')).toHaveText('Жалобы');
+    await expect(page.locator('#admin-list .admin-report-item')).toHaveCount(2);
+    expect(reportRequests).toHaveLength(1);
+
+    // Скрытие и возврат адреса не ломают счётчик
+    const reportItems = page.locator('#admin-list .admin-report-item');
+    await reportItems.first().getByRole('button', { name: 'Скрыть адрес' }).click();
+    await expect(page.locator('#toast')).toHaveText('Адрес скрыт до проверки');
+    await expect(reportsCount).toBeVisible();
+    await expect(reportsCount).toHaveText('2');
+    await reportItems.first().getByRole('button', { name: 'Вернуть в список' }).click();
+    await expect(page.locator('#toast')).toHaveText('Адрес возвращён в список');
+    await expect(reportsCount).toBeVisible();
+    await expect(reportsCount).toHaveText('2');
+
+    // Удаление адресов из жалоб уменьшает счётчик и скрывает его на нуле
+    const dialog = page.locator('#delete-dialog');
+    await reportItems.first().getByRole('button', { name: 'Удалить' }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#delete-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#toast')).toHaveText('Адрес удалён');
+    await expect(page.locator('#admin-summary')).toHaveText('1 адрес на проверке');
+    await expect(reportsCount).toBeVisible();
+    await expect(reportsCount).toHaveText('1');
+
+    await reportItems.first().getByRole('button', { name: 'Удалить' }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('#delete-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#admin-summary')).toHaveText('Нет адресов на проверке');
+    await expect(reportsCount).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
   test('давно не подтверждённые адреса и корзина удалённых', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
