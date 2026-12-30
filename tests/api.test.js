@@ -285,6 +285,104 @@ test('статика отдаётся с корректными типами и 
   assert.equal(missingPage.status, 404);
 });
 
+test('ограничение частоты запросов защищает сайт и API от нагрузки', async () => {
+  const listen = (app) =>
+    new Promise((resolve) => {
+      const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+  const fakeStore = {
+    list: async () => [],
+    add: async (data) => ({ id: 'fake-id', ...data }),
+  };
+  const storage = { mode: 'file', persistent: false };
+
+  const siteServer = await listen(
+    createApp({
+      store: fakeStore,
+      storage,
+      env: {
+        RATE_LIMIT_SITE: '3',
+        RATE_LIMIT_API: '100',
+        RATE_LIMIT_POSTS: '100',
+      },
+    }),
+  );
+  const apiServer = await listen(
+    createApp({
+      store: fakeStore,
+      storage,
+      env: {
+        RATE_LIMIT_SITE: '100',
+        RATE_LIMIT_API: '2',
+        RATE_LIMIT_POSTS: '100',
+      },
+    }),
+  );
+  const postServer = await listen(
+    createApp({
+      store: fakeStore,
+      storage,
+      env: {
+        RATE_LIMIT_SITE: '100',
+        RATE_LIMIT_API: '100',
+        RATE_LIMIT_POSTS: '2',
+      },
+    }),
+  );
+  try {
+    const siteBase = `http://127.0.0.1:${siteServer.address().port}`;
+    for (let index = 0; index < 3; index += 1) {
+      const response = await fetch(`${siteBase}/healthz`);
+      assert.equal(response.status, 200);
+    }
+    const siteLimited = await fetch(`${siteBase}/healthz`);
+    assert.equal(siteLimited.status, 429);
+    assert.match(siteLimited.headers.get('retry-after') || '', /^\d+$/);
+    assert.match((await siteLimited.json()).message, /Слишком много запросов/);
+
+    const apiBase = `http://127.0.0.1:${apiServer.address().port}`;
+    for (let index = 0; index < 2; index += 1) {
+      const response = await fetch(`${apiBase}/api/addresses`);
+      assert.equal(response.status, 200);
+    }
+    const apiLimited = await fetch(`${apiBase}/api/addresses`);
+    assert.equal(apiLimited.status, 429);
+    assert.match(apiLimited.headers.get('retry-after') || '', /^\d+$/);
+    assert.match((await apiLimited.json()).message, /Слишком много запросов/);
+
+    const postBase = `http://127.0.0.1:${postServer.address().port}`;
+    for (let index = 0; index < 2; index += 1) {
+      const response = await fetch(`${postBase}/api/addresses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(response.status, 400);
+    }
+    const postLimited = await fetch(`${postBase}/api/addresses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(postLimited.status, 429);
+    assert.match(postLimited.headers.get('retry-after') || '', /^\d+$/);
+    assert.match((await postLimited.json()).message, /Слишком много адресов/);
+  } finally {
+    await new Promise((resolve) => siteServer.close(resolve));
+    await new Promise((resolve) => apiServer.close(resolve));
+    await new Promise((resolve) => postServer.close(resolve));
+  }
+});
+
+test('SQL счётчика посещений ограничивает частоту по IP', async () => {
+  const sql = await fs.readFile(path.join(__dirname, '..', 'supabase', 'visits.sql'), 'utf8');
+  assert.match(sql, /create table if not exists public\.site_visit_rate/);
+  assert.match(sql, /current_setting\('request\.headers', true\)/);
+  assert.match(sql, /md5\(v_ip/);
+  assert.match(sql, /v_hits > 5/);
+  assert.match(sql, /interval '10 minutes'/);
+});
+
 test('Яндекс Метрика подключается по номеру из окружения и разрешена в CSP', async () => {
   const listen = (app) =>
     new Promise((resolve) => {

@@ -7,9 +7,18 @@ const { validateAddress } = require('./validate');
 const { SETTLEMENTS, findSettlement } = require('./settlements');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const MAX_SITE_REQUESTS = 300;
+const SITE_WINDOW_MS = 60 * 1000;
+const MAX_API_READS = 120;
+const API_WINDOW_MS = 60 * 1000;
 const MAX_POSTS = 15;
 const WINDOW_MS = 10 * 60 * 1000;
 const METRIKA_ORIGINS = 'https://mc.yandex.ru https://mc.yandex.com';
+
+function positiveInt(value, fallback) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 function normalizeMetrikaId(value) {
   const id = String(value || '').trim();
@@ -34,7 +43,11 @@ function contentSecurityPolicy({ metrika = false } = {}) {
   return directives.join('; ');
 }
 
-function rateLimiter({ max = MAX_POSTS, windowMs = WINDOW_MS } = {}) {
+function rateLimiter({
+  max = MAX_POSTS,
+  windowMs = WINDOW_MS,
+  message = 'Слишком много адресов за короткое время. Попробуйте через несколько минут.',
+} = {}) {
   const hits = new Map();
   return function limit(req, res, next) {
     const now = Date.now();
@@ -44,9 +57,7 @@ function rateLimiter({ max = MAX_POSTS, windowMs = WINDOW_MS } = {}) {
     if (recent.length >= max) {
       const retryAfter = Math.max(1, Math.ceil((windowMs - (now - recent[0])) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
-      return res.status(429).json({
-        message: 'Слишком много адресов за короткое время. Попробуйте через несколько минут.',
-      });
+      return res.status(429).json({ message });
     }
 
     recent.push(now);
@@ -55,6 +66,11 @@ function rateLimiter({ max = MAX_POSTS, windowMs = WINDOW_MS } = {}) {
     if (hits.size > 5000) {
       for (const [ip, times] of hits) {
         if (!times.length || now - times[times.length - 1] > windowMs) hits.delete(ip);
+      }
+      while (hits.size > 10000) {
+        const oldest = hits.keys().next().value;
+        if (oldest === undefined) break;
+        hits.delete(oldest);
       }
     }
     return next();
@@ -66,6 +82,21 @@ function createApp({ store, storage, env = process.env }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  const limitSite = rateLimiter({
+    max: positiveInt(env.RATE_LIMIT_SITE, MAX_SITE_REQUESTS),
+    windowMs: SITE_WINDOW_MS,
+    message: 'Слишком много запросов к сайту. Попробуйте чуть позже.',
+  });
+  const limitApiReads = rateLimiter({
+    max: positiveInt(env.RATE_LIMIT_API, MAX_API_READS),
+    windowMs: API_WINDOW_MS,
+    message: 'Слишком много запросов к сайту. Попробуйте через минуту.',
+  });
+  const limitPosts = rateLimiter({
+    max: positiveInt(env.RATE_LIMIT_POSTS, MAX_POSTS),
+    windowMs: WINDOW_MS,
+  });
 
   app.use((req, res, next) => {
     res.setHeader(
@@ -84,6 +115,7 @@ function createApp({ store, storage, env = process.env }) {
     next();
   });
 
+  app.use(limitSite);
   app.use(express.json({ limit: '24kb' }));
 
   app.get('/healthz', (req, res) => {
@@ -98,7 +130,7 @@ function createApp({ store, storage, env = process.env }) {
     );
   });
 
-  app.get('/api/addresses', async (req, res, next) => {
+  app.get('/api/addresses', limitApiReads, async (req, res, next) => {
     try {
       const addresses = await store.list();
       res.json({
@@ -110,8 +142,6 @@ function createApp({ store, storage, env = process.env }) {
       next(error);
     }
   });
-
-  const limitPosts = rateLimiter();
 
   app.post('/api/addresses', limitPosts, async (req, res, next) => {
     try {
