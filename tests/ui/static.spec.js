@@ -288,7 +288,7 @@ test.describe('Садака — версия для GitHub Pages без обще
       await page.evaluate(
         () =>
           document.querySelectorAll(
-            'script[src^="http"], link[href^="http"], img[src^="http"]',
+            'script[src^="http"], link[href^="http"]:not([rel="canonical"]), img[src^="http"]',
           ).length,
       ),
     ).toBe(0);
