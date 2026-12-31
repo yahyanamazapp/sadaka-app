@@ -2219,6 +2219,21 @@ function buildCard(item) {
   return node;
 }
 
+function updateScrollTopButton() {
+  if (!els.scrollTop) return;
+  const visible = window.scrollY > 480;
+  els.scrollTop.classList.toggle('is-visible', visible);
+  els.scrollTop.tabIndex = visible ? 0 : -1;
+}
+
+function scrollToTop() {
+  els.scrollTop.blur();
+  window.scrollTo({
+    top: 0,
+    behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+  });
+}
+
 function scrollToAddresses() {
   els.addresses.scrollIntoView({
     behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
@@ -4629,6 +4644,21 @@ function bindEvents() {
     renderOfflineState();
     loadAddresses();
   });
+  els.scrollTop.addEventListener('click', scrollToTop);
+  let scrollTopFrame = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (scrollTopFrame) return;
+      scrollTopFrame = window.requestAnimationFrame(() => {
+        scrollTopFrame = 0;
+        updateScrollTopButton();
+      });
+    },
+    { passive: true },
+  );
+  window.addEventListener('resize', updateScrollTopButton, { passive: true });
+  updateScrollTopButton();
   els.heroSummary.querySelector('summary')?.addEventListener('click', () => {
     state.summaryTouched = true;
   });
@@ -4885,6 +4915,7 @@ function cacheElements() {
     'add-website',
     'add-submit',
     'toast',
+    'scroll-top',
     'tpl-card',
   ];
   for (const id of ids) {

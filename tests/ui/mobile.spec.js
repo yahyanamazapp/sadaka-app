@@ -76,6 +76,31 @@ test.describe('Садака — телефон', () => {
     expect(errors).toEqual([]);
   });
 
+  test('кнопка «Наверх» появляется при прокрутке и возвращает к началу', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+
+    await page.goto('/');
+    const scrollTop = page.getByRole('button', { name: 'Наверх' });
+    await expect(scrollTop).toBeHidden();
+
+    await page.evaluate(() => {
+      document.documentElement.style.scrollBehavior = 'auto';
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(480);
+    await expect(scrollTop).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await scrollTop.click();
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+    await expect(scrollTop).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test('мобильная форма и маршруты на iPhone', async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));

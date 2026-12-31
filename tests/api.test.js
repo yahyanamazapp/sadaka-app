@@ -270,6 +270,7 @@ test('статика отдаётся с корректными типами и 
   assert.match(html, /Садака — помощь рядом/);
   assert.match(html, /id="add-form"/);
   assert.match(html, /id="city-dialog"/);
+  assert.match(html, /id="scroll-top"/);
   assert.match(html, /Города и сёла/);
   assert.match(html, /Помощь Безликим/);
   assert.match(html, /href="https:\/\/bezlikie\.com\/"/);
