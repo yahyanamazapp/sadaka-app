@@ -51,7 +51,7 @@ jobs:
           rsvg-convert -w 1024 -h 1024 public/app-icon.svg -o _site/app-icon-1024.png
           rsvg-convert -w 1024 -h 1024 public/favicon.svg -o _site/logo-1024.png
           rsvg-convert -w 1024 -h 1024 public/mark.svg -o _site/mark-1024.png
-          rsvg-convert -w 1080 -h 1350 public/sadaka-anonce.svg -o _site/sadaka-anonce.png
+          rsvg-convert -w 2160 -h 2700 public/sadaka-anonce.svg -o _site/sadaka-anonce.png
           ls -la _site/*.png
 
       - name: Configure Pages
