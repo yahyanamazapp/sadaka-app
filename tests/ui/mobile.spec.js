@@ -84,6 +84,7 @@ test.describe('Садака — телефон', () => {
     });
 
     await page.goto('/');
+    await expect(page.locator('#cards .card.card--demo')).toHaveCount(3);
     const scrollTop = page.getByRole('button', { name: 'Наверх' });
     await expect(scrollTop).toBeHidden();
 
