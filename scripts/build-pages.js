@@ -37,6 +37,7 @@ const PUBLIC_FILES = [
   'sw.js',
   'robots.txt',
   'sitemap.xml',
+  'sadaka-anonce.svg',
 ];
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
