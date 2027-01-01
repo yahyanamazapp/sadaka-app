@@ -148,6 +148,7 @@ const els = {};
 const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const desktopSummaryMedia = window.matchMedia('(min-width: 900px)');
+const finePointerMedia = window.matchMedia('(hover: hover) and (pointer: fine)');
 const isIOSDevice =
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -236,6 +237,28 @@ function extractPhone(contact) {
     if (digits.length >= 11 && digits.length <= 15) return `+${digits}`;
   }
   return null;
+}
+
+function formatContactForDisplay(contact) {
+  const raw = String(contact || '').trim();
+  if (!raw || /[()\s-]/.test(raw)) return raw;
+  const phone = extractPhone(raw);
+  if (!phone) return raw;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length !== 11) return raw;
+  return `+${digits[0]} ${digits.slice(1, 4)} ${digits.slice(4, 7)}-${digits.slice(7, 9)}-${digits.slice(9, 11)}`;
+}
+
+function normalizeSearchText(value) {
+  return String(value || '')
+    .toLocaleLowerCase('ru-RU')
+    .replace(/ё/g, 'е')
+    .replace(/[.,;:]/g, ' ')
+    .replace(/[-–—]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (word === 'улица' || word === 'ул' ? 'ул' : word))
+    .join(' ');
 }
 
 /* ---------- Тема ---------- */
@@ -1673,15 +1696,15 @@ function renderCityLists(groups) {
 }
 
 function countMatchingCities(groups, query) {
-  const q = query.trim().toLocaleLowerCase('ru-RU');
+  const q = normalizeSearchText(query);
   if (!q) return groups.length;
-  return groups.filter((group) => group.name.toLocaleLowerCase('ru-RU').includes(q)).length;
+  return groups.filter((group) => normalizeSearchText(group.name).includes(q)).length;
 }
 
 function renderCityList(container, groups, query, sheet) {
-  const q = query.trim().toLocaleLowerCase('ru-RU');
+  const q = normalizeSearchText(query);
   const matching = q
-    ? groups.filter((group) => group.name.toLocaleLowerCase('ru-RU').includes(q))
+    ? groups.filter((group) => normalizeSearchText(group.name).includes(q))
     : groups.slice();
   const pinnedKey = state.myCity && state.myCity.name
     ? state.myCity.name.toLocaleLowerCase('ru-RU')
@@ -1803,18 +1826,19 @@ function renderAddressSearchControls() {
 }
 
 function matchesAddressSearch(item, q) {
-  if (!q) return true;
-  const haystack = [
-    item.who,
-    item.address,
-    item.description,
-    item.contact,
-    item.city,
-    CATEGORY_LABELS[item.category],
-  ]
-    .join(' ')
-    .toLocaleLowerCase('ru-RU');
-  return haystack.includes(q);
+  const needle = normalizeSearchText(q);
+  if (!needle) return true;
+  const haystack = normalizeSearchText(
+    [
+      item.who,
+      item.address,
+      item.description,
+      item.contact,
+      item.city,
+      CATEGORY_LABELS[item.category],
+    ].join(' '),
+  );
+  return haystack.includes(needle);
 }
 
 function renderResults(group) {
@@ -2100,10 +2124,11 @@ function buildCard(item) {
 
   const contactRow = slot('contact-row');
   const contact = item.contact.trim();
+  const displayContact = formatContactForDisplay(contact);
   const phone = contact ? extractPhone(contact) : null;
   if (contact) {
     contactRow.hidden = false;
-    slot('contact').textContent = contact;
+    slot('contact').textContent = displayContact;
     slot('contact-icon').setAttribute('href', phone ? '#i-phone' : '#i-chat');
   } else {
     contactRow.hidden = true;
@@ -2232,6 +2257,39 @@ function scrollToTop() {
     top: 0,
     behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
   });
+}
+
+function bindMagneticButtons() {
+  if (!finePointerMedia.matches) return;
+  const clear = (button) => {
+    button.style.removeProperty('--magnet-x');
+    button.style.removeProperty('--magnet-y');
+  };
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      if (event.pointerType !== 'mouse' || prefersReducedMotion.matches) return;
+      const button = event.target instanceof Element ? event.target.closest('.button') : null;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (event.clientX - rect.left) / rect.width - 0.5;
+      const y = (event.clientY - rect.top) / rect.height - 0.5;
+      button.style.setProperty('--magnet-x', `${(x * 6).toFixed(2)}px`);
+      button.style.setProperty('--magnet-y', `${(y * 4).toFixed(2)}px`);
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    'pointerout',
+    (event) => {
+      const button = event.target instanceof Element ? event.target.closest('.button') : null;
+      if (!button) return;
+      if (event.relatedTarget instanceof Node && button.contains(event.relatedTarget)) return;
+      clear(button);
+    },
+    { passive: true },
+  );
 }
 
 function scrollToAddresses() {
@@ -3002,13 +3060,12 @@ function clearFavorites() {
 }
 
 function matchesFavoritesSearch(item, q) {
-  if (!q) return true;
+  const needle = normalizeSearchText(q);
+  if (!needle) return true;
   const note = getAddressNote(item.id);
   const category = CATEGORY_LABELS[item.category] || CATEGORY_LABELS.other;
-  const haystack = [item.who, item.address, item.city, category, note]
-    .join(' ')
-    .toLocaleLowerCase('ru-RU');
-  return haystack.includes(q);
+  const haystack = normalizeSearchText([item.who, item.address, item.city, category, note].join(' '));
+  return haystack.includes(needle);
 }
 
 function openFavorites() {
@@ -4659,6 +4716,7 @@ function bindEvents() {
   );
   window.addEventListener('resize', updateScrollTopButton, { passive: true });
   updateScrollTopButton();
+  bindMagneticButtons();
   els.heroSummary.querySelector('summary')?.addEventListener('click', () => {
     state.summaryTouched = true;
   });
